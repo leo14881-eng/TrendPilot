@@ -1,0 +1,38 @@
+# Research only (branch research/divergent-2026-12-01): downloads public data for the
+# divergent-ideas study and commits compact results back to this research branch.
+# Runs only when research-tools/divergent/RUN changes on this branch. No effect on main/staging.
+name: Research divergent data
+
+on:
+  push:
+    branches: ['research/divergent-2026-12-01']
+    paths: ['research-tools/divergent/RUN']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: research-divergent
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect
+        run: |
+          mkdir -p /tmp/out
+          python3 research-tools/divergent/collect.py /tmp/out $(cat research-tools/divergent/RUN) || true
+          ls -la /tmp/out
+      - name: Commit results to this research branch
+        if: always()
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          mkdir -p research-tools/divergent/out
+          cp -r /tmp/out/* research-tools/divergent/out/ || true
+          git add research-tools/divergent/out
+          git commit -qm "Research data: divergent-ideas public data ($(cat research-tools/divergent/RUN))" || exit 0
+          for i in 1 2 3; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 5; done
