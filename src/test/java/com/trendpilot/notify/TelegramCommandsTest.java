@@ -168,11 +168,11 @@ class TelegramCommandsTest {
             assertThat(c.description()).isNotBlank().hasSizeLessThanOrEqualTo(256);
         }
         assertThat(TelegramCommands.MENU).extracting(TelegramCommands.Cmd::name)
-                .containsExactly("holdings", "v2", "status", "trend", "rollback", "help");
+                .containsExactly("holdings", "v2", "status", "trend", "rollback", "stoplive", "startlive", "help");
         @SuppressWarnings("unchecked")
         java.util.List<java.util.Map<String, String>> cmds =
                 (java.util.List<java.util.Map<String, String>>) TelegramCommands.menuRequest().get("commands");
-        assertThat(cmds).hasSize(6);
+        assertThat(cmds).hasSize(8);
         assertThat(cmds.get(0)).containsEntry("command", "holdings").containsEntry("description", "当前持仓、当天盈亏和资金情况");
     }
 
@@ -221,5 +221,31 @@ class TelegramCommandsTest {
         c2.useClient(b.baseUrl("https://tg.test").build());
         c2.registerMenuIfDue(1);
         server.verify();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void stopLiveEngagesKillSwitchOnlyFromOwnChatAndStartLiveOnlyRecordsARequest() {
+        Notifier notifier = mock(Notifier.class);
+        TelegramCommands c = new TelegramCommands(new TelegramProperties("1:t", "42", null), new ObjectMapper(), notifier,
+                mock(AppState.class), mock(HoldingsReport.class), mock(StatusText.class), mock(ObjectProvider.class), true, true);
+        com.trendpilot.live.KillSwitch kill = mock(com.trendpilot.live.KillSwitch.class);
+        ObjectProvider<com.trendpilot.live.KillSwitch> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(kill);
+        c.setKillSwitch(provider);
+        when(kill.requestResume(org.mockito.ArgumentMatchers.eq(32L), any(Instant.class))).thenReturn("RABC123");
+        Instant now = Instant.parse("2026-12-01T03:00:00Z");
+        c.handle("""
+                {"ok":true,"result":[
+                 {"update_id":30,"message":{"chat":{"id":999},"text":"/stoplive"}},
+                 {"update_id":31,"message":{"chat":{"id":42},"text":"/stoplive"}},
+                 {"update_id":32,"message":{"chat":{"id":42},"text":"/startlive"}}
+                ]}""", now);
+        verify(notifier, never()).send(eq("cmd:30"), anyString()); // 别人的聊天不回应，也不动 kill switch
+        verify(kill, times(1)).engage("Telegram /stoplive", now);
+        verify(notifier).send(eq("cmd:31"), contains("已停止全部真钱交易"));
+        verify(notifier).send(eq("cmd:32"), contains("确认码 RABC123"));
+        verify(notifier).send(eq("cmd:32"), contains("trendpilot.live.resume-confirm"));
+        verify(kill, never()).confirmResume(anyString(), any(Instant.class)); // /startlive 不会直接恢复
     }
 }

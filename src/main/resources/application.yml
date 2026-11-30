@@ -90,6 +90,32 @@ trendpilot:
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     chat-id: ${TELEGRAM_CHAT_ID:}
+  # 真钱安全门槛（2026-12-01 搭建，未启用：不接 Key、不下单）。docs/规则说明.md "真钱安全门槛（未启用）"
+  # 两道开关：enabled=false（默认）什么都不做；enabled=true 时 dry-run=true（默认）也只记录"本来要下的单"（live_dry_run_order），
+  # 不调用交易所下单接口。当前版本 CapitalAuthority 固定 NONE_SHADOW_ONLY，下单类在代码层面也拒绝发送。
+  # api-key / api-secret / resume-confirm 只放服务器本机 config/application-local.yml，不进代码仓库。
+  live:
+    enabled: false
+    dry-run: true
+    venue: BYBIT
+    allowed-symbols: [BTCUSDT]          # 只允许这些 Bybit 现货 USDT 交易对
+    strategy-capital-usdt: {}           # 每个策略的真钱资金上限（U），例如 "[BTC-DAILY]": 5000；没配置的策略一律拒绝
+    max-order-usdt: 1000                # 单笔上限
+    max-daily-orders: 20                # 每日下单次数上限
+    max-daily-usdt: 5000                # 每日下单金额上限
+    max-quote-age-seconds: 30           # 行情超过 30 秒不下单
+    max-price-deviation-pct: 1          # 价格偏离最新成交价超过 1% 不下单
+    drawdown-halt-pct: 25               # 账户从净值高点回撤 25% 停开新仓
+    drawdown-kill-pct: 35               # 回撤 35% 打开 kill switch 并通知
+    reconcile-tolerance-pct: 1          # 每日余额核对差额 > 1% 打开 kill switch 并通知
+    # 交易所最多存放的资金（用户 2026-12-01："不能把钱放太多在BYBIT等中心化交易所"）：
+    # 交易所只放策略当前要用的钱，闲置资金和利润放在用户自己掌握私钥的链上钱包；超过只提醒转出，不自动转账
+    max-exchange-hold-usdt: 5000
+    simulated-balances: { USDT: 5000 }  # 没有 API Key 时演练用的模拟余额
+    server-ip: 202.182.114.123          # API Key 必须绑定的服务器 IP
+    api-key: ""
+    api-secret: ""
+    resume-confirm: ""                  # /startlive 给出的确认码，填入并重启才恢复
 
 logging:
   file:

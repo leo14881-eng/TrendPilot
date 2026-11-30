@@ -55,6 +55,8 @@ public class TelegramCommands {
             new Cmd("status", "运行状态：版本、运行机器、最近一次持仓检查、各账本持仓数"),
             new Cmd("trend", "BTC 均线趋势（4 条均线 × 4 份，单独账本）：各份状态、均线和买卖线、总价值"),
             new Cmd("rollback", "V2 参数集回滚到上一个（撤销最近一次自动转正，也可以直接回复「回滚」）"),
+            new Cmd("stoplive", "立即停止全部真钱交易（kill switch，重启后仍有效）"),
+            new Cmd("startlive", "申请恢复真钱交易：只记录请求，需在服务器本地配置确认"),
             new Cmd("help", "指令列表"));
 
     static final String HELP = "可用指令：\n" + String.join("\n",
@@ -114,6 +116,32 @@ public class TelegramCommands {
                 .orElse("现在没有自动转正过的参数集可以回滚（V2 用的是基准参数）。如果要回滚某次代码发布，请在对话里说明。");
     }
 
+    /** 真钱门槛的 kill switch（/stoplive、/startlive）。 */
+    private ObjectProvider<com.trendpilot.live.KillSwitch> killSwitch;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setKillSwitch(ObjectProvider<com.trendpilot.live.KillSwitch> killSwitch) {
+        this.killSwitch = killSwitch;
+    }
+
+    /** /stoplive：立即打开 kill switch（持久化，重启后仍有效）。 */
+    String stopLiveText(Instant now) {
+        var k = killSwitch == null ? null : killSwitch.getIfAvailable();
+        if (k == null) return "真钱门槛暂时取不到，请稍后再试。";
+        k.engage("Telegram /stoplive", now);
+        return "⛔ 已停止全部真钱交易（kill switch 已打开，重启后仍有效）。恢复：发 /startlive，再在服务器本地配置里确认。";
+    }
+
+    /** /startlive：只记录恢复请求，给出确认码；真正恢复要在服务器本地配置里确认并重启。 */
+    String startLiveText(long updateId, Instant now) {
+        var k = killSwitch == null ? null : killSwitch.getIfAvailable();
+        if (k == null) return "真钱门槛暂时取不到，请稍后再试。";
+        String code = k.requestResume(updateId, now);
+        if (code == null) return "kill switch 现在没有打开，不需要恢复。";
+        return "📝 已记录恢复请求，确认码 " + code + "（7 天内有效）。\n还没有恢复：要在服务器本地配置 trendpilot.live.resume-confirm 填入 "
+                + code + " 并重启服务，核对一致后才会关闭 kill switch。";
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     void setTrend(ObjectProvider<com.trendpilot.btctrend.BtcTrendService> trend) {
         this.trend = trend;
@@ -127,7 +155,7 @@ public class TelegramCommands {
         Thread t = new Thread(this::loop, "telegram-commands");
         t.setDaemon(true);
         t.start();
-        log.info("Telegram 指令已开启（/holdings、/status、/trend、/help）");
+        log.info("Telegram 指令已开启（/holdings、/status、/trend、/stoplive、/startlive、/help）");
     }
 
     private void loop() {
@@ -269,6 +297,8 @@ public class TelegramCommands {
             case "/status" -> notifier.send("cmd:" + id, status.text(now));
             case "/trend" -> notifier.send("cmd:" + id, trendText());
             case "/rollback", "回滚" -> notifier.send("cmd:" + id, rollbackText(now, id));
+            case "/stoplive" -> notifier.send("cmd:" + id, stopLiveText(now));
+            case "/startlive" -> notifier.send("cmd:" + id, startLiveText(id, now));
             case "/help", "/start" -> notifier.send("cmd:" + id, HELP);
             default -> {
                 if (cmd.startsWith("/")) notifier.send("cmd:" + id, "不认识的指令。" + HELP);

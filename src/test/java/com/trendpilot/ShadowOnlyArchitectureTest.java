@@ -25,6 +25,8 @@ import com.tngtech.archunit.lang.ArchRule;
 @AnalyzeClasses(packages = "com.trendpilot", importOptions = ImportOption.DoNotIncludeTests.class)
 class ShadowOnlyArchitectureTest {
 
+    static final String LIVE = "com.trendpilot.live..";
+
     @ArchTest
     static final ArchRule noExchangeTradingSdk = noClasses()
             .should().dependOnClassesThat().resideInAnyPackage(
@@ -37,14 +39,41 @@ class ShadowOnlyArchitectureTest {
 
     /** 签名、私钥相关的类：调用交易所私有接口或链上发交易都离不开它们，影子系统一个都不该用。 */
     @ArchTest
-    static final ArchRule noSigningOrPrivateKeys = noClasses()
+    static final ArchRule noSigningOrPrivateKeys = noClasses().that().resideOutsideOfPackage(LIVE)
             .should().dependOnClassesThat().haveFullyQualifiedName("javax.crypto.Mac")
             .orShould().dependOnClassesThat().haveFullyQualifiedName("javax.crypto.spec.SecretKeySpec")
             .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.Signature")
             .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.PrivateKey")
             .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.KeyFactory")
             .orShould().dependOnClassesThat().resideInAnyPackage("org.web3j..", "org.bouncycastle..")
-            .because("TrendPilot 只做影子模拟：不签名、不持有私钥，不调用交易所私有接口、不发链上交易");
+            .because("影子盘只做模拟：不签名、不持有私钥，不调用交易所私有接口、不发链上交易（真钱门槛单独在 com.trendpilot.live）");
+
+    /** 真钱门槛里也只有 BybitSigner 做签名。 */
+    @ArchTest
+    static final ArchRule onlyBybitSignerSigns = noClasses().that().resideInAPackage(LIVE).and().doNotHaveSimpleName("BybitSigner")
+            .should().dependOnClassesThat().haveFullyQualifiedName("javax.crypto.Mac")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("javax.crypto.spec.SecretKeySpec")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.PrivateKey")
+            .because("签名集中在一个类里，方便审查");
+
+    /** 下单的 HTTP 类只有 LiveOrderService 能调用（它前面有下单前检查和两道开关）。 */
+    @ArchTest
+    static final ArchRule onlyLiveOrderServiceUsesTheSender = noClasses().that().doNotHaveSimpleName("LiveOrderService")
+            .and().doNotHaveSimpleName("BybitOrderSender")
+            .should().dependOnClassesThat().haveFullyQualifiedName("com.trendpilot.live.BybitOrderSender")
+            .because("真实下单必须先过 LiveOrderGuard，且被 live.enabled / live.dry-run / CapitalAuthority 挡住");
+
+    /** 真钱门槛里只有 BybitOrderSender 发 POST（其余都是只读 GET）。 */
+    @ArchTest
+    static final ArchRule onlySenderPosts = noClasses().that().resideInAPackage(LIVE).and().doNotHaveSimpleName("BybitOrderSender")
+            .should().callMethod(org.springframework.web.client.RestClient.class, "post")
+            .because("余额、成交记录、API Key 权限都是只读查询");
+
+    /** 影子盘不调用真钱门槛；只有 Telegram 指令（/stoplive、/startlive）可以用 kill switch。 */
+    @ArchTest
+    static final ArchRule shadowDoesNotUseLive = noClasses().that().resideOutsideOfPackages(LIVE, "com.trendpilot.notify..")
+            .should().dependOnClassesThat().resideInAPackage(LIVE)
+            .because("目前没有任何影子策略接入真钱下单");
 
     /** 交易所下单、账户、资金划转等私有接口路径，以及链上发交易的 RPC 方法。 */
     static final Pattern PRIVATE_API = Pattern.compile(
@@ -58,10 +87,27 @@ class ShadowOnlyArchitectureTest {
     @Test
     void mainCodeNeverMentionsPrivateExchangeOrSigningEndpoints() throws Exception {
         try (var files = Files.walk(Path.of("src/main"))) {
-            for (Path f : files.filter(Files::isRegularFile).toList()) {
+            for (Path f : files.filter(Files::isRegularFile).filter(f -> !f.startsWith(LIVE_DIR)).toList()) {
                 assertThat(privateApiHits(Files.readString(f, StandardCharsets.UTF_8))).as(f.toString()).isEmpty();
             }
         }
+    }
+
+    static final Path LIVE_DIR = Path.of("src", "main", "java", "com", "trendpilot", "live");
+
+    /** 真钱门槛：私有接口路径只在 BybitPrivateClient（只读查询 + 构造下单请求），HTTP POST 只在 BybitOrderSender。 */
+    @Test
+    void liveCodeKeepsPrivateEndpointsAndPostsInOnePlaceEach() throws Exception {
+        try (var files = Files.walk(LIVE_DIR)) {
+            for (Path f : files.filter(Files::isRegularFile).toList()) {
+                String name = f.getFileName().toString();
+                String text = Files.readString(f, StandardCharsets.UTF_8);
+                if (!name.equals("BybitPrivateClient.java")) assertThat(privateApiHits(text)).as(name).isEmpty();
+                if (!name.equals("BybitOrderSender.java")) assertThat(text).as(name).doesNotContain(".post()");
+            }
+        }
+        String client = Files.readString(LIVE_DIR.resolve("BybitPrivateClient.java"), StandardCharsets.UTF_8);
+        assertThat(client).doesNotContain(".post()").doesNotContain("BybitOrderSender ");
     }
 
     @Test
@@ -116,4 +162,13 @@ class ShadowOnlyArchitectureTest {
     static final ArchRule strategiesDoNotUseBtcTrend = noClasses().that().resideInAnyPackage(STRATEGY_PACKAGES)
             .should().dependOnClassesThat().resideInAPackage("com.trendpilot.btctrend..")
             .because("其他账本不计入、不读取 BTC 均线趋势的资金和统计");
+
+    /** 真钱门槛和影子盘隔离：不读写任何影子账本、策略或模拟成交。 */
+    @ArchTest
+    static final ArchRule liveIsIsolatedFromShadow = noClasses().that().resideInAPackage(LIVE)
+            .should().dependOnClassesThat().resideInAnyPackage(STRATEGY_PACKAGES)
+            .orShould().dependOnClassesThat().resideInAnyPackage("com.trendpilot.btctrend..", "com.trendpilot.lpshadow..",
+                    "com.trendpilot.altseason..", "com.trendpilot.launch..")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("com.trendpilot.market.ExecutionSimulator")
+            .because("真钱门槛单独一套表和逻辑，和影子盘代码隔离");
 }
