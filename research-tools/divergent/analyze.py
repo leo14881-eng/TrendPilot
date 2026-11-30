@@ -49,6 +49,8 @@ def events():
     R.to_csv("/home/claude/work/events_res.csv", index=False)
     for src in ("upbit", "binance"):
         E = R[(R.src == src) & (R["shift"] == 0)]
+        if E.empty:
+            print(f"== {src}: 无数据"); continue
         C = R[(R.src == src) & (R["shift"] != 0)]
         print(f"\n== {src}: 公告效应（公告前一分钟价格 → t0+h，毛收益）")
         for h in (1, 5, 15, 60, 1440):
@@ -72,11 +74,13 @@ def events():
 
 def newlist():
     d = pd.read_csv(os.path.join(OUT, "nl_daily.csv.gz"))
+    # Bybit spot archive starts 2022-11-10: symbols whose first file is in Nov 2022 were already listed
+    d = d[d.first_day > "2022-11-30"]
     b = pd.read_csv(B1D)
     btc = b[b.sym == "BTCUSDT"].set_index("day").c
     alts = b.pivot_table(index="day", columns="sym", values="c")
     syms = d.sym.unique()
-    print("Bybit 现货新币（2022-06 ~ 2026-09 上线）", len(syms))
+    print("Bybit 现货新币（2022-12 ~ 2026-09 上线）", len(syms))
     piv = d.pivot_table(index="sym", columns="k", values="c")
     first = d.groupby("sym").first_day.first()
     o0 = d[d.k == 0].set_index("sym").o

@@ -69,7 +69,7 @@ for _, e in big.iterrows():
         r = ret(e.psym, a, b)
         if r is None: continue
         # short 1x: pnl = -r, funding received by shorts = +sum(rate)
-        net = -r + fsum(e.psym, a, b) - COST
+        net = max(-r + fsum(e.psym, a, b) - COST, -1.0)
         rb = btcr(a, b)
         rows.append((name, e.sym, T, e.frac, r, net, (r - rb) if rb is not None else np.nan))
 R = pd.DataFrame(rows, columns=["rule", "sym", "day", "frac", "ret", "short_net", "ret_vs_btc"])
@@ -85,7 +85,7 @@ for s in big.psym.unique():
     for d in rng.sample(days, min(40, len(days))):
         r = ret(s, d - 7, d)
         if r is None: continue
-        base.append((s, -r + fsum(s, d - 7, d) - COST, r))
+        base.append((s, max(-r + fsum(s, d - 7, d) - COST, -1.0), r))
 B = pd.DataFrame(base, columns=["sym", "short_net", "ret"])
 
 def boot(x, n=5000, seed=1):
