@@ -31,6 +31,8 @@ def log(*a):
 
 
 def get(url, tries=4, timeout=60, binary=True):
+    if "upbit.com" in url:
+        tries = 10
     last = None
     for i in range(tries):
         try:
@@ -42,7 +44,7 @@ def get(url, tries=4, timeout=60, binary=True):
             if e.code in (403, 404, 451, 400, 401):
                 return None
             last = e
-            time.sleep(2 * (i + 1) + (30 if e.code == 429 else 0))
+            time.sleep(2 * (i + 1) + (45 if e.code == 429 else 0))
         except Exception as e:  # noqa
             last = e
             time.sleep(2 * (i + 1))
@@ -199,7 +201,7 @@ def fetch_upbit_ann():
         if not n:
             break
         notes += n
-        time.sleep(0.4)
+        time.sleep(1.5)
     log("upbit notices", len(notes))
     return notes
 
@@ -211,14 +213,14 @@ def parse_events(bin_arts, upbit_notes):
         ts = a.get("releaseDate")
         if not ts or not re.search(r"\bWill (List|Add)\b", t, re.I):
             continue
-        if re.search(r"Futures|Perpetual|Margin|Options|Earn|Convert|Alpha|Pre-Market|Monitoring|Delist", t, re.I):
+        if re.search(r"Futures|Perpetual|Margin|Options|Earn|Convert|Alpha|Pre-Market|Monitoring|Delist|Collateral|bStocks|Tokenized", t, re.I):
             continue
         for tk in re.findall(r"\(([A-Z0-9]{2,12})\)", t):
             ev.append(("binance", tk, int(ts), t))
     for n in upbit_notes:
         t = n.get("title", "")
         ts = n.get("first_listed_at") or n.get("listed_at")
-        if not ts or "추가" not in t or "KRW" not in t:
+        if not ts or "KRW" not in t or not ("추가" in t or "신규 거래지원" in t):
             continue
         if re.search(r"유의|종료|폐지|입출금", t):
             continue
