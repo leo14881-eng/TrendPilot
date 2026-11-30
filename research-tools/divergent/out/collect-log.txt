@@ -5,39 +5,29 @@ PROBE 403 https://api.bybit.com/v5/market/time
 PROBE 200 https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=48&pageNo=1&pageSize=5 b'{"code":"000000","message":null,"messageDetail":null,"data":{"catalogs":[{"catalogId":48,"parentCatalogId":null,"icon":"https://public.bnbstatic.com/image/cms/content/body/202505/d3201bf0be35bb246b65a767221410e0.png","catalogName":"New Cryptocurrency Listing","description":null,"catalogType":1,"tota'
 PROBE 403 https://api-manager.upbit.com/api/v1/announcements?os=web&page=1&per_page=5&category=trade
 PROBE 200 https://data.binance.vision/?prefix=data/spot/daily/klines/ b'<!DOCTYPE html>\n<html>\n<head>\n  <title>Binance Data Collection</title>\n  <link href="bootstrap.min.css" rel="stylesheet">\n</head>\n<body>\n  <nav class="navbar navbar-dark bg-dark">\n    <div class="container-md">\n      <div class="row justify-content-between" style="width: 100%">\n        <div class="c'
-PROBE 200 https://www.deribit.com/api/v2/public/get_index_price?index_name=btc_usd b'{"jsonrpc":"2.0","result":{"estimated_delivery_price":58965.61,"index_price":58965.61},"usIn":1796059928148559,"usOut":1796059928148932,"usDiff":373,"testnet":false}'
-PROBE 200 https://history.deribit.com/api/v2/public/get_last_trades_by_currency_and_time?currency=BTC&kind=option&start_timestamp=1700208000000&end_timestamp=1700211600000&count=5 b'{"usOut":1796059928489391,"usIn":1796059928478784,"usDiff":10607,"testnet":false,"result":{"trades":[{"trade_seq":41,"trade_id":"271724536","timestamp":1700211577831,"tick_direction":1,"price":0.0115,"mark_price":0.01147513,"iv":43.07,"instrument_name":"BTC-19NOV23-36500-C","index_price":36404.52,"d'
-=== done probe 1 s
+PROBE 200 https://www.deribit.com/api/v2/public/get_index_price?index_name=btc_usd b'{"jsonrpc":"2.0","result":{"estimated_delivery_price":58960.74,"index_price":58960.74},"usIn":1796060641584220,"usOut":1796060641584536,"usDiff":316,"testnet":false}'
+PROBE 200 https://history.deribit.com/api/v2/public/get_last_trades_by_currency_and_time?currency=BTC&kind=option&start_timestamp=1700208000000&end_timestamp=1700211600000&count=5 b'{"usOut":1796060641830019,"usIn":1796060641814639,"usDiff":15380,"testnet":false,"result":{"trades":[{"trade_seq":41,"trade_id":"271724536","timestamp":1700211577831,"tick_direction":1,"price":0.0115,"mark_price":0.01147513,"iv":43.07,"instrument_name":"BTC-19NOV23-36500-C","index_price":36404.52,"d'
+=== done probe 2 s
 === step announce
 binance articles 2306
+403 https://api-manager.upbit.com/api/v1/announcements?os=web&page=1&per_page=20&category=trade
 upbit stop page 1 None
 upbit notices 0
 events parsed 245
-=== done announce 33 s
+=== done announce 47 s
 === step events
-events to process 111
+events to process 222
 bybit spot dirs 1058 perp dirs 2183
 bybit spot dirs 1058 perp dirs 2183
 bybit spot dirs 1058 perp dirs 2183
 bybit spot dirs 1058 perp dirs 2183
 bybit spot dirs 1058 perp dirs 2183
 bybit spot dirs 1058 perp dirs 2183
-bybit spot dirs 1058 perp dirs 2183
-bybit spot dirs 1058 perp dirs 2183
-bybit spot dirs 1058 perp dirs 2183
-bybit spot dirs 1058 perp dirs 2183
-bybit spot dirs 1058 perp dirs 2183
-bybit spot dirs 1058 perp dirs 2183
-events with bybit data 57
-=== done events 291 s
+events with bybit data 59
+=== done events 256 s
 === step newlist
 spot usdt syms 849
-=== done newlist 286 s
+=== done newlist 2401 s
 === step spread
-spread rows 0
-=== done spread 14 s
-=== step deribit
-dvol BTC 2078
-dvol ETH 2078
-deribit option trades BTC 294226
-=== done deribit 31 s
+spread rows 403200
+=== done spread 130 s
