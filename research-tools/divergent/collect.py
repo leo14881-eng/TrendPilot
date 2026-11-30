@@ -41,8 +41,10 @@ def get(url, tries=4, timeout=60, binary=True):
                 b = r.read()
                 return b if binary else b.decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
-            if e.code in (403, 404, 451, 400, 401):
+            if e.code in (404, 451, 400, 401) or (e.code == 403 and "bybit.com/v5" in url):
                 return None
+            if e.code == 403 and i >= 2 and "upbit" in url:
+                log("403", url); return None
             last = e
             time.sleep(2 * (i + 1) + (45 if e.code == 429 else 0))
         except Exception as e:  # noqa
@@ -107,7 +109,15 @@ def bybit_dir(kind, sym=None):
     if key in _dir_cache:
         return _dir_cache[key]
     u = f"https://public.bybit.com/{kind}/" + (f"{sym}/" if sym else "")
-    t = get(u, binary=False)
+    t = None
+    for k in range(6):
+        t = get(u, binary=False)
+        if t and "Directory listing" in t:
+            break
+        time.sleep(5 * (k + 1))
+    if not t:
+        log("DIRFAIL", u)
+        return []
     names = re.findall(r'href="([^"?/][^"]*)"', t or "")
     names = [n.rstrip("/") for n in names if not n.startswith("http")]
     _dir_cache[key] = names
@@ -196,12 +206,16 @@ def fetch_upbit_ann():
     for page in range(1, 200):
         j = getjson(f"https://api-manager.upbit.com/api/v1/announcements?os=web&page={page}&per_page=20&category=trade")
         if not j or not j.get("data"):
+            j = getjson(f"https://api-manager.upbit.com/api/v1/notices?page={page}&per_page=20&thread_name=general")
+            if j and j.get("data") and j["data"].get("list"):
+                j["data"]["notices"] = [{"title": x.get("title"), "listed_at": x.get("created_at"), "id": x.get("id")} for x in j["data"]["list"]]
+        if not j or not j.get("data"):
             log("upbit stop page", page, str(j)[:200]); break
         n = j["data"].get("notices") or []
         if not n:
             break
         notes += n
-        time.sleep(1.5)
+        time.sleep(3)
     log("upbit notices", len(notes))
     return notes
 
@@ -298,7 +312,7 @@ def events_step():
     with gzip.open(p, "rt") as f:
         rd = csv.reader(f); next(rd)
         ev = [(r[0], r[1], int(r[2]), r[3]) for r in rd]
-    ev = [e for e in ev if e[2] >= int(dt.datetime(2022, 1, 1).timestamp() * 1000)]
+    ev = [e for e in ev if e[2] >= int(dt.datetime(2020, 1, 1).timestamp() * 1000)]
     # one event per (src, ticker): first announcement only
     seen = set(); ev2 = []
     for e in ev:
@@ -306,7 +320,7 @@ def events_step():
             seen.add((e[0], e[1])); ev2.append(e)
     log("events to process", len(ev2))
     meta, rows = [], []
-    with ThreadPoolExecutor(12) as ex:
+    with ThreadPoolExecutor(6) as ex:
         for i, m, r in ex.map(lambda a: event_rows(*a), list(enumerate(ev2))):
             if m:
                 meta.append(m); rows += r
@@ -351,7 +365,7 @@ def newlist():
     syms = [s for s in bybit_dir("spot") if s.endswith("USDT")]
     log("spot usdt syms", len(syms))
     firsts, rows = [], []
-    with ThreadPoolExecutor(16) as ex:
+    with ThreadPoolExecutor(6) as ex:
         for sym, first, r in ex.map(newlist_one, syms):
             firsts.append((sym, first)); rows += r
     wcsv("nl_first.csv.gz", ["sym", "first_day"], firsts)
@@ -396,7 +410,7 @@ def spread_one(a):
 
 def spread():
     rows = []
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(4) as ex:
         for r in ex.map(spread_one, [(s, d) for s in SPREAD_SYMS for d in SPREAD_DAYS]):
             rows += r
     wcsv("spread_1m.csv.gz", ["sym", "min", "bn_c", "bn_qv", "by_c", "by_qv"], rows)
