@@ -14,6 +14,9 @@ trendpilot:
     enabled: false
   btc-trend:
     enabled: false
+  short-books:
+    enabled: false
+    emissions-url: http://127.0.0.1:1
   lpshadow:
     enabled: false
   # 仪表盘：测试不取板块、不连 DefiLlama（各测试自己注入假数据）

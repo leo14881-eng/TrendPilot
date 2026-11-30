@@ -107,6 +107,32 @@ public class HealthJob {
         this.promoter = promoter;
     }
 
+    private org.springframework.beans.factory.ObjectProvider<DailySummarySection> sections;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSections(org.springframework.beans.factory.ObjectProvider<DailySummarySection> sections) {
+        this.sections = sections;
+    }
+
+    /** 其他模块提供的一节汇总：正文几行、附件几行。 */
+    record Section(List<String> brief, List<String> full) {
+    }
+
+    /** 其他模块提供的汇总小节（影子做空账本等）；某一节出错只记一行，不影响其他部分。 */
+    List<Section> sectionLines(Instant now) {
+        List<Section> out = new ArrayList<>();
+        if (sections == null) return out;
+        sections.orderedStream().forEach(s -> {
+            try {
+                out.add(new Section(s.brief(now), s.full(now)));
+            } catch (RuntimeException e) {
+                log.warn("每日汇总小节暂不可用：{}", e.toString());
+                out.add(new Section(List.of("（一节汇总暂不可用：" + e.getClass().getSimpleName() + "）"), List.of()));
+            }
+        });
+        return out;
+    }
+
     /** V5 以外的影子变体：(简版一行, 完整一行)；读不到时返回空。 */
     private List<String[]> variantLines() {
         List<String[]> out = new ArrayList<>();
@@ -422,6 +448,11 @@ public class HealthJob {
         b.add("");
         b.add(tracking);
         b.add(selfCheck);
+        // 其他模块的小节放在自检后面：正文超长时先截掉它们（附件里完整保留），自检不会被截掉
+        List<Section> extra = sectionLines(now);
+        for (Section sec : extra) {
+            b.addAll(sec.brief());
+        }
         b.add("完整明细（V1 全部持仓、被套列表、运行情况）见附件 .md");
         String brief = cap(Messages.lines(b));
 
@@ -461,6 +492,11 @@ public class HealthJob {
                     p.costBasis().doubleValue(), v1.markNet(p.symbol()), Duration.between(p.openedAt(), now).toHours() / 24.0));
         }
         f.add("");
+        for (Section sec : extra) {
+            if (sec.full().isEmpty()) continue;
+            f.addAll(sec.full());
+            f.add("");
+        }
         f.add("## 信号跟踪");
         trackingFull.forEach(f::add);
         f.add("");

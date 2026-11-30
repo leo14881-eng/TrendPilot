@@ -102,6 +102,9 @@ class ScriptsTest {
         for (String t : new String[]{"lp_pool", "lp_pool_tvl", "lp_position", "lp_event", "lp_state", "lp_daily", "lp_day_close"}) {
             assertThat(sh).contains(t);
         }
+        // 影子做空账本（第 19 节）：新表全部进导出
+        assertThat(sh).contains("for t in short_book_state short_book_position short_book_source unlock_event unlock_index_cliff perp_instrument; do")
+                .contains("tbl short_book_event \"WHERE at >= '$SINCE'\"").contains("tbl short_book_equity \"WHERE at >= '$SINCE'\"");
         // 山寨季仪表盘（16.7）和指标（16.6）：复盘要能核对每天有没有生成、内容对不对
         assertThat(sh).contains("for t in alt_season_daily alt_dashboard_daily coin_sector stablecoin_supply; do");
         // log counts: only hour, level, logger name and a count leave the server, never message text
@@ -115,15 +118,23 @@ class ScriptsTest {
         String sh = Files.readString(Path.of("scripts/linux/status-push.sh"), StandardCharsets.UTF_8);
         assertThat(sh).doesNotContain("\r");
         String table = sh.substring(sh.indexOf("echo \"| 账本 |"), sh.indexOf("v1_line\n    echo"));
-        assertThat(table).contains("| 合计 U | 净值最大回撤% |").contains("|---|---:|---:|---:|---:|---:|---:|---:|")
+        assertThat(table).contains("| 账本 | 方向 | 持仓 |").contains("| 合计 U | 净值最大回撤% |")
+                .contains("|---|---|---:|---:|---:|---:|---:|---:|---:|")
+                .contains("for sb in U1 U1R N3 N3R; do short_book \"$sb\"; done")
                 .contains("book V2 position").contains("book V2D15 v2d_position").contains("book V3 v3_position")
                 .contains("book \"$vname\" \"$vtable\" \"$vstart\"")
                 .doesNotContain("book V1 ");
         // V1 单独一行，写明不可执行、不计入策略比较
         assertThat(sh).contains("V1 观察样本（不可执行，不计入策略比较）：持仓 $n，今天（越南时间）进 $o / 出 $c，合计 $t U");
-        // 每行 8 列（表头 8 列）
+        // 每行 9 列（表头 9 列，第 2 列是方向：多 / 空）
         String row = sh.substring(sh.indexOf("echo \"| $1 |"), sh.indexOf('\n', sh.indexOf("echo \"| $1 |")));
-        assertThat(row.chars().filter(ch -> ch == '|').count()).isEqualTo(9);
+        assertThat(row).contains("| $1 | 多 |");
+        assertThat(row.chars().filter(ch -> ch == '|').count()).isEqualTo(10);
+        String shortRow = sh.substring(sh.indexOf("echo \"| $b |"), sh.indexOf('\n', sh.indexOf("echo \"| $b |")));
+        assertThat(shortRow).contains("| $b | 空 |");
+        assertThat(shortRow.chars().filter(ch -> ch == '|').count()).isEqualTo(10);
+        String shortSql = sh.substring(sh.indexOf("# short-dd-sql-begin"), sh.indexOf("# short-dd-sql-end"));
+        assertThat(shortSql).doesNotContainPattern("(?i)\\b(INSERT|UPDATE|DELETE|DROP|ALTER)\\b");
         // 只读
         String sql = sh.substring(sh.indexOf("# nav-dd-sql-begin"), sh.indexOf("# nav-dd-sql-end"));
         assertThat(sql).doesNotContainPattern("(?i)\\b(INSERT|UPDATE|DELETE|DROP|ALTER)\\b");

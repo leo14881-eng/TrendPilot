@@ -131,6 +131,79 @@ public class BybitClient implements MarketDataSource {
         return new OrderBook(symbol, levels(result.path("b")), levels(result.path("a")), Instant.now());
     }
 
+    /** Bybit USDT 永续（linear）合约信息；只读公开接口，一次请求（每页 1000 个）。 */
+    public record PerpInstrument(String symbol, String baseCoin, String quoteCoin, String contractType, String status,
+                                 long launchTimeMs) {
+    }
+
+    /** 一期资金费率（正数 = 多头付给空头）。 */
+    public record FundingRate(long timeMs, double rate) {
+    }
+
+    /** 全部 linear 合约（永续和交割都有，由调用方筛选）。 */
+    public List<PerpInstrument> linearInstruments() {
+        List<PerpInstrument> out = new ArrayList<>();
+        String cursor = "";
+        int pages = 0;
+        do {
+            String c = cursor;
+            JsonNode result = call(() -> http.get().uri("/v5/market/instruments-info?category=linear&limit=1000&cursor={c}", c),
+                    "linear instruments-info");
+            for (JsonNode s : result.path("list")) {
+                out.add(new PerpInstrument(s.path("symbol").asText(), s.path("baseCoin").asText(), s.path("quoteCoin").asText(),
+                        s.path("contractType").asText(), s.path("status").asText(), s.path("launchTime").asLong(0)));
+            }
+            cursor = result.path("nextPageCursor").asText("");
+        } while (!cursor.isEmpty() && ++pages < 10);
+        return out;
+    }
+
+    /** USDT 永续日线（升序，含当天未收盘那根）。 */
+    public List<Kline> linearDailyKlines(String symbol, int limit) {
+        int l = Math.max(1, Math.min(limit, 1000));
+        JsonNode result = call(() -> http.get().uri("/v5/market/kline?category=linear&symbol={s}&interval=D&limit={l}", symbol, l),
+                "linear kline " + symbol);
+        long ms = intervalMs("1d");
+        List<Kline> out = new ArrayList<>();
+        for (JsonNode k : result.path("list")) {
+            long open = k.get(0).asLong();
+            out.add(new Kline(open, k.get(1).asDouble(), k.get(2).asDouble(), k.get(3).asDouble(), k.get(4).asDouble(),
+                    k.get(6).asDouble(), open + ms - 1));
+        }
+        out.sort((a, b) -> Long.compare(a.openTime(), b.openTime()));
+        return Kline.validOnly(out, "Bybit linear " + symbol + " 1d");
+    }
+
+    /** 公开资金费历史，时间在 [startMs, endMs] 内，升序；按页（每页 200）向前翻，最多 10 页。 */
+    public List<FundingRate> fundingHistory(String symbol, long startMs, long endMs) {
+        List<FundingRate> out = new ArrayList<>();
+        long end = endMs;
+        boolean complete = false;
+        for (int page = 0; page < 10 && end >= startMs; page++) {
+            long e = end;
+            JsonNode result = call(() -> http.get().uri(
+                    "/v5/market/funding/history?category=linear&symbol={s}&startTime={a}&endTime={b}&limit=200",
+                    symbol, startMs, e), "funding history " + symbol);
+            JsonNode list = result.path("list");
+            long min = Long.MAX_VALUE;
+            for (JsonNode f : list) {
+                long ts = f.path("fundingRateTimestamp").asLong();
+                String rate = f.path("fundingRate").asText("");
+                if (rate.isEmpty()) throw new MarketDataException("Bybit 资金费缺字段：" + symbol);
+                out.add(new FundingRate(ts, Double.parseDouble(rate)));
+                min = Math.min(min, ts);
+            }
+            if (list.size() < 200 || min == Long.MAX_VALUE) {
+                complete = true;
+                break;
+            }
+            end = min - 1;
+        }
+        if (!complete && end >= startMs) throw new MarketDataException("Bybit 资金费历史超过 10 页，本次不计：" + symbol);
+        out.sort((a, b) -> Long.compare(a.timeMs(), b.timeMs()));
+        return out.stream().distinct().toList();
+    }
+
     private JsonNode call(Supplier<RestClient.RequestHeadersSpec<?>> request, String what) {
         return rest.get(request, what, body -> {
             int code = body.path("retCode").asInt(-1);

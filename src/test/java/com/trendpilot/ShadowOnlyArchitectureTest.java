@@ -163,6 +163,41 @@ class ShadowOnlyArchitectureTest {
             .should().dependOnClassesThat().resideInAPackage("com.trendpilot.btctrend..")
             .because("其他账本不计入、不读取 BTC 均线趋势的资金和统计");
 
+    static final String SHORT_BOOKS = "com.trendpilot.shortbook..";
+
+    /**
+     * 影子做空账本（U1 / N3 和随机基准，2026-12-01）：纯影子记账，不依赖真钱模块，不依赖任何其他账本或模拟成交，
+     * 也没有任何下单代码（不发 POST、不碰私有接口路径）。
+     */
+    @ArchTest
+    static final ArchRule shortBooksAreShadowOnly = noClasses().that().resideInAPackage(SHORT_BOOKS)
+            .should().dependOnClassesThat().resideInAPackage(LIVE)
+            .orShould().dependOnClassesThat().resideInAnyPackage(STRATEGY_PACKAGES)
+            .orShould().dependOnClassesThat().resideInAnyPackage("com.trendpilot.btctrend..", "com.trendpilot.lpshadow..",
+                    "com.trendpilot.altseason..", "com.trendpilot.launch..")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName("com.trendpilot.market.ExecutionSimulator")
+            .orShould().callMethod(org.springframework.web.client.RestClient.class, "post")
+            .because("影子做空账本只做前向验证，不接真钱、不下单（用户 2026-12-01）");
+
+    @ArchTest
+    static final ArchRule nothingElseUsesShortBooks = noClasses().that().resideOutsideOfPackage(SHORT_BOOKS)
+            .should().dependOnClassesThat().resideInAPackage(SHORT_BOOKS)
+            .because("其他账本和真钱门槛不读取影子做空账本；每日汇总通过 job.DailySummarySection 接口拿文字");
+
+    static final Path SHORT_BOOK_DIR = Path.of("src", "main", "java", "com", "trendpilot", "shortbook");
+
+    @Test
+    void shortBooksHaveNoOrderCode() throws Exception {
+        try (var files = Files.walk(SHORT_BOOK_DIR)) {
+            for (Path f : files.filter(Files::isRegularFile).toList()) {
+                String text = Files.readString(f, StandardCharsets.UTF_8);
+                assertThat(privateApiHits(text)).as(f.toString()).isEmpty();
+                assertThat(text).as(f.toString()).doesNotContain(".post()").doesNotContain("com.trendpilot.live")
+                        .doesNotContainIgnoringCase("placeOrder").doesNotContain("/v5/order");
+            }
+        }
+    }
+
     /** 真钱门槛和影子盘隔离：不读写任何影子账本、策略或模拟成交。 */
     @ArchTest
     static final ArchRule liveIsIsolatedFromShadow = noClasses().that().resideInAPackage(LIVE)

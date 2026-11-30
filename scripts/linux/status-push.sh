@@ -54,11 +54,30 @@ book_vals() {
     echo "$(num "$(q "SELECT COUNT(*) FROM $table;")") $(num "$(q "SELECT COUNT(*) FROM shadow_event WHERE book='$name' AND type='BUY' AND created_at >= '$day_start';")") $(num "$(q "SELECT COUNT(*) FROM shadow_event WHERE book='$name' AND type='SELL' AND created_at >= '$day_start';")") $realized $unreal $(awk -v a="$realized" -v b="$unreal" 'BEGIN{if (a=="?"||b=="?") print "?"; else printf "%.2f", a+b}')"
 }
 
-# book <账本> <持仓表> [起点 UTC]：账本表一行
+# book <账本> <持仓表> [起点 UTC]：账本表一行（方向：多 = 现货买入）
 book() {
     local n o c r u t
     read -r n o c r u t <<< "$(book_vals "$1" "$2")"
-    echo "| $1 | $n | $o | $c | $r | $u | $t | $(nav_dd "$1" "$2" "${3:-}") |"
+    echo "| $1 | 多 | $n | $o | $c | $r | $u | $t | $(nav_dd "$1" "$2" "${3:-}") |"
+}
+
+# 影子做空账本（U1 / U1R / N3 / N3R，规则说明第 19 节）：自己的表 short_book_position / short_book_equity，同一套列
+# 净值最大回撤% = 资金 20,000U + 已实现 + 未实现（short_book_equity 每次运行一点），峰值从资金起算
+# short-dd-sql-begin
+SHORT_DD_SQL="WITH nav AS (SELECT at, id, $NAV_CAP + realized + unrealized AS nav FROM short_book_equity WHERE book = '__BOOK__'),
+run AS (SELECT nav, MAX($NAV_CAP, MAX(nav) OVER (ORDER BY at, id ROWS UNBOUNDED PRECEDING)) AS pk FROM nav)
+SELECT printf('%.1f', IFNULL(100.0 * MAX(0, MAX((pk - nav) / pk)), 0)) FROM run;"
+# short-dd-sql-end
+short_book() {  # short_book <账本>
+    local b=$1 n o c r u t d
+    n=$(num "$(q "SELECT COUNT(*) FROM short_book_position WHERE book = '$b' AND status = 'OPEN';")")
+    o=$(num "$(q "SELECT COUNT(*) FROM short_book_position WHERE book = '$b' AND opened_at >= '$day_start';")")
+    c=$(num "$(q "SELECT COUNT(*) FROM short_book_position WHERE book = '$b' AND status = 'CLOSED' AND closed_at >= '$day_start';")")
+    r=$(num "$(q "SELECT ROUND(IFNULL(SUM(pnl_usdt), 0), 2) FROM short_book_position WHERE book = '$b' AND status = 'CLOSED';")")
+    u=$(num "$(q "SELECT ROUND(IFNULL(SUM(mark_net), 0), 2) FROM short_book_position WHERE book = '$b' AND status = 'OPEN';")")
+    t=$(awk -v a="$r" -v b="$u" 'BEGIN{if (a=="?"||b=="?") print "?"; else printf "%.2f", a+b}')
+    d=$(num "$(q "${SHORT_DD_SQL//__BOOK__/$b}")")
+    echo "| $b | 空 | $n | $o | $c | $r | $u | $t | $d |"
 }
 
 # V1 是不可执行的观察样本（规则说明第 11 节：没有数量上限，每笔名义 1,000U），不放进账本表，单独一行
@@ -89,8 +108,8 @@ summary() {
     echo "- 最近 1 小时 WARN/ERROR 条数：$(num "$errors")"
     echo "- Telegram 通知（最近 24 小时，状态 条数）：${tg_counts:--}；最近一次失败：${tg_code:--} ${tg_desc:--}"
     echo
-    echo "| 账本 | 持仓 | 今天（越南时间）开仓 | 今天平仓 | 累计已实现 U | 未实现 U | 合计 U | 净值最大回撤% |"
-    echo "|---|---:|---:|---:|---:|---:|---:|---:|"
+    echo "| 账本 | 方向 | 持仓 | 今天（越南时间）开仓 | 今天平仓 | 累计已实现 U | 未实现 U | 合计 U | 净值最大回撤% |"
+    echo "|---|---|---:|---:|---:|---:|---:|---:|---:|"
     book V2 position
     book V2D15 v2d_position
     # 配置化影子变体（V5、V6…）从登记表自动列出（起点 = 登记的上线时间）；旧数据库没有登记表时只列 V5
@@ -100,7 +119,9 @@ summary() {
         [ -n "$vname" ] && book "$vname" "$vtable" "$vstart"
     done <<< "$variants"
     book V3 v3_position
+    for sb in U1 U1R N3 N3R; do short_book "$sb"; done
     echo
+    echo "- 方向：多 = 现货买入；空 = 影子做空账本（U1 解锁前做空、N3 做空新上线永续，U1R / N3R 是各自的随机基准；纯影子，不接真钱）"
     echo "- 净值最大回撤%：按 20,000U 资金、含浮亏，从各账本自己的起点（变体 = 上线时间）算，和线上 25% 停开新仓同一口径；25% 停开新仓只对影子变体（V5、V6…）生效"
     v1_line
     echo
@@ -122,6 +143,15 @@ summary() {
     echo "- 总价值 U（按最新价）：$(q "SELECT ROUND(SUM(CASE WHEN state = 'BTC' THEN btc * (SELECT CAST(value AS REAL) FROM btc_trend_meta WHERE key = 'last_price') ELSE usdt END), 2) FROM btc_trend_slot;")"
     echo "- 信号日 / 收盘 / SMA75 / SMA100 / SMA125 / SMA150：$(q "SELECT GROUP_CONCAT(value, ' / ') FROM (SELECT value FROM btc_trend_meta WHERE key IN ('signal_day','signal_close','sma75','sma100','sma125','sma150') ORDER BY CASE key WHEN 'signal_day' THEN 0 WHEN 'signal_close' THEN 1 WHEN 'sma75' THEN 2 WHEN 'sma100' THEN 3 WHEN 'sma125' THEN 4 ELSE 5 END);")"
     echo "- 影子成交笔数：$(num "$(q "SELECT COUNT(*) FROM btc_trend_trade;")")"
+    echo
+    echo "## 影子做空账本（方向：空，纯影子，不接真钱）"
+    echo
+    echo "- 账本状态（账本 状态 上线时间 UTC）：$(q "SELECT IFNULL(GROUP_CONCAT(book || ' ' || status || ' ' || substr(started_at, 1, 16), '，'), '-') FROM (SELECT * FROM short_book_state ORDER BY book);" | tr -cd 'A-Z0-9 :T，-' | head -c 300)"
+    echo "- 已平仓（账本 笔数 每笔均值% 爆仓笔数）：$(q "SELECT IFNULL(GROUP_CONCAT(book || ' ' || n || ' ' || m || ' ' || l, '，'), '-') FROM (SELECT book, COUNT(*) AS n, printf('%+.2f', 100.0 * AVG(pnl_usdt / notional)) AS m, SUM(exit_reason = 'LIQUIDATED') AS l FROM short_book_position WHERE status = 'CLOSED' GROUP BY book ORDER BY book);" | tr -cd 'A-Z0-9 .+，-' | head -c 300)"
+    echo "- 未来 7 天符合 U1 条件的解锁（合约 解锁日 占解锁前流通%）：$(q "SELECT IFNULL(GROUP_CONCAT(perp || ' ' || unlock_day || ' ' || printf('%.1f', frac * 100), '，'), '无') FROM (SELECT perp, unlock_day, MAX(frac) AS frac FROM unlock_event WHERE perp IS NOT NULL AND frac >= 0.01 AND unlock_day >= date('now') AND unlock_day <= date('now', '+7 days') GROUP BY perp, unlock_day ORDER BY unlock_day, perp);" | tr -cd 'A-Z0-9 .，-' | head -c 600)"
+    echo "- 数据源（来源 最近成功日 今天尝试次数）：$(q "SELECT IFNULL(GROUP_CONCAT(source || ' ' || IFNULL(ok_day, '-') || ' ' || CASE WHEN tries_day = date('now') THEN tries ELSE 0 END, '，'), '-') FROM (SELECT * FROM short_book_source ORDER BY source);" | tr -cd 'A-Z0-9_ ，-' | head -c 200)"
+    echo "- 最近一次尝试没成功的数据源（详情见 export 的 short_book_source）：$(q "SELECT IFNULL(GROUP_CONCAT(source, '，'), '无') FROM short_book_source WHERE last_error IS NOT NULL;" | tr -cd 'A-Z0-9_，无' | head -c 120)"
+    echo "- 最近一次运行（UTC 开始时间 结果 数据状态）：$(q "SELECT started_at || ' ' || program_status || ' ' || data_status FROM job_run WHERE job = 'SHORT_BOOKS' ORDER BY id DESC LIMIT 1;" | tr -cd 'A-Z0-9 :.T_-' | head -c 80)"
     echo
     echo "## LP 影子盘（只读影子）"
     echo

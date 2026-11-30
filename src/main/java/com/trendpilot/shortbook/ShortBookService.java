@@ -1,0 +1,456 @@
+package com.trendpilot.shortbook;
+
+import static com.trendpilot.shortbook.ShortBookRules.CAPITAL;
+import static com.trendpilot.shortbook.ShortBookRules.closeMs;
+import static com.trendpilot.shortbook.ShortBookRules.dayOf;
+import static com.trendpilot.shortbook.ShortBookRules.startMs;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.trendpilot.market.BybitClient.FundingRate;
+import com.trendpilot.market.BybitClient.PerpInstrument;
+import com.trendpilot.market.Kline;
+import com.trendpilot.shortbook.ShortBookStore.Instrument;
+import com.trendpilot.shortbook.ShortBookStore.Pos;
+import com.trendpilot.shortbook.ShortBookStore.Unlock;
+
+/**
+ * 影子做空账本的一次运行（规则见 {@link ShortBookRules}）。顺序：
+ * <ol>
+ * <li>每天第一次运行刷新 Bybit USDT 永续合约列表（1 次请求）和 DefiLlama 解锁数据（索引 1 次 + 只抓有候选事件的协议文件）；</li>
+ * <li>已开仓位：取日线（每个持仓 1 次）判断爆仓线、按期计入资金费（每个持仓 1 次），到期按计划日收盘平仓，否则按最新价估值；</li>
+ * <li>U1、N3 净值回撤超 25% 停开新仓；</li>
+ * <li>开新仓：U1（今天数据抓到了才开）、N3，并给每笔开一个随机基准（同样持有期、随机挑一个老合约）。</li>
+ * </ol>
+ * 任何数据缺失都只导致"不动作"：抓不到解锁数据当天不开 U1；取不到行情的持仓本轮不估值、不平仓，下一轮再试。
+ */
+@Component
+public class ShortBookService {
+
+    private static final Logger log = LoggerFactory.getLogger(ShortBookService.class);
+
+    static final String SRC_EMISSIONS = "EMISSIONS";
+    static final String SRC_INSTRUMENTS = "INSTRUMENTS";
+    static final String SRC_N3_SCAN = "N3_SCAN";
+    /** 每个数据源每天最多尝试次数（任务每 8 小时一次，另有启动后一次）。 */
+    static final int MAX_TRIES_PER_DAY = 4;
+    /** 索引预筛：当前流通 0.5% 以上才去抓协议文件，正式判断用协议文件按登记规则算（≥ 1%）。 */
+    static final double INDEX_PREFILTER = 0.005;
+    /** 预筛看未来几天（报告列未来 7 天）。 */
+    static final int LOOKAHEAD_DAYS = 8;
+    /** 到计划平仓日后资金费仍取不全，最多再等 2 天，之后按已计入的资金费平仓并注明。 */
+    static final Duration FUNDING_GRACE = Duration.ofDays(2);
+    static final int RANDOM_TRIES = 5;
+
+    public record Outcome(List<String> actions, List<String> problems, boolean instrumentsOk, boolean emissionsOk) {
+    }
+
+    private final ShortBookStore store;
+    private final PerpMarket market;
+    private final UnlockSource unlocks;
+    private final Alerts alerts;
+
+    /** 只给停开新仓、爆仓发一条通知（由任务层接 Telegram）。 */
+    public interface Alerts {
+        void send(String key, String text);
+
+        Alerts NONE = (k, t) -> { };
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ShortBookService(ShortBookStore store, PerpMarket market, UnlockSource unlocks) {
+        this(store, market, unlocks, Alerts.NONE);
+    }
+
+    ShortBookService(ShortBookStore store, PerpMarket market, UnlockSource unlocks, Alerts alerts) {
+        this.store = store;
+        this.market = market;
+        this.unlocks = unlocks;
+        this.alerts = alerts;
+    }
+
+    public synchronized Outcome run(Instant now) {
+        return run(now, Alerts.NONE);
+    }
+
+    public synchronized Outcome run(Instant now, Alerts notify) {
+        Alerts a = notify == Alerts.NONE ? alerts : notify;
+        store.ensureBooks(now);
+        LocalDate today = ShortBookRules.today(now);
+        List<String> actions = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        boolean instOk = refreshInstruments(today, now, problems);
+        boolean unlockOk = instOk && refreshUnlocks(today, now, problems);
+        for (Pos p : store.open()) {
+            try {
+                update(p, now, actions, problems, a);
+            } catch (RuntimeException e) {
+                problems.add(p.book() + " " + p.symbol() + " 本轮不估值：" + e.getMessage());
+                log.warn("影子做空账本：{} {} 本轮跳过：{}", p.book(), p.symbol(), e.toString());
+            }
+        }
+        checkDrawdown(now, actions, a);
+        if (instOk) {
+            enterU1(today, now, unlockOk, actions, problems);
+            enterN3(today, now, actions, problems);
+            fillMissingBaselines(today, now, actions, problems);
+        } else {
+            noData(ShortBookRules.U1, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
+            noData(ShortBookRules.N3, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
+        }
+        for (String b : ShortBookRules.BOOKS) store.equity(b, now);
+        return new Outcome(actions, problems, instOk, unlockOk);
+    }
+
+    // ---------- 数据源
+
+    private boolean refreshInstruments(LocalDate today, Instant now, List<String> problems) {
+        if (store.okDay(SRC_INSTRUMENTS).filter(today.toString()::equals).isPresent()) return true;
+        if (store.triesToday(SRC_INSTRUMENTS, today) >= MAX_TRIES_PER_DAY) return false;
+        try {
+            List<PerpInstrument> list = market.instruments().stream()
+                    .filter(i -> "USDT".equals(i.quoteCoin()) && "LinearPerpetual".equals(i.contractType()))
+                    .toList();
+            if (list.isEmpty()) throw new ShortBookDataException("Bybit 永续合约列表为空");
+            store.replaceInstruments(list, now);
+            store.sourceTried(SRC_INSTRUMENTS, today, true, now, null);
+            return true;
+        } catch (RuntimeException e) {
+            store.sourceTried(SRC_INSTRUMENTS, today, false, now, e.getMessage());
+            problems.add("Bybit 永续合约列表：" + e.getMessage());
+            log.warn("影子做空账本：取不到 Bybit 永续合约列表：{}", e.toString());
+            return false;
+        }
+    }
+
+    /** 代币符号 → Bybit USDT 永续（先找 SYMBOLUSDT，再找 1000SYMBOLUSDT）；没有返回 null。 */
+    static String perpFor(String symbol, Map<String, Instrument> bySymbol) {
+        if (symbol == null || symbol.isEmpty()) return null;
+        for (String s : List.of(symbol + "USDT", "1000" + symbol + "USDT")) {
+            if (bySymbol.containsKey(s)) return s;
+        }
+        return null;
+    }
+
+    /** 合约 → 代币符号（去掉 1000 之类的前缀），用来和解锁索引对照。 */
+    static String tokenOf(Instrument i) {
+        return i.base().replaceFirst("^10+(?=[A-Z])", "");
+    }
+
+    private Map<String, Instrument> instrumentMap() {
+        Map<String, Instrument> m = new HashMap<>();
+        for (Instrument i : store.instruments()) m.put(i.symbol(), i);
+        return m;
+    }
+
+    private boolean refreshUnlocks(LocalDate today, Instant now, List<String> problems) {
+        if (store.okDay(SRC_EMISSIONS).filter(today.toString()::equals).isPresent()) return true;
+        if (store.triesToday(SRC_EMISSIONS, today) >= MAX_TRIES_PER_DAY) return false;
+        Map<String, Instrument> inst = instrumentMap();
+        try {
+            List<UnlockSource.IndexEntry> index = unlocks.index(today.minusDays(30), today.plusDays(60));
+            if (index.isEmpty()) throw new ShortBookDataException("DefiLlama 解锁索引为空");
+            List<String[]> big = new ArrayList<>();
+            Map<String, UnlockSource.IndexEntry> candidates = new LinkedHashMap<>();
+            for (UnlockSource.IndexEntry e : index) {
+                if (e.circSupply() <= 0 || e.symbol().isEmpty()) continue;
+                for (UnlockSource.IndexCliff c : e.cliffs()) {
+                    double f = c.tokens() / e.circSupply();
+                    if (f >= ShortBookRules.MIN_UNLOCK_FRAC) big.add(new String[]{e.symbol(), c.day().toString(), Double.toString(f)});
+                    if (f >= INDEX_PREFILTER && !c.day().isBefore(today) && !c.day().isAfter(today.plusDays(LOOKAHEAD_DAYS))
+                            && perpFor(e.symbol(), inst) != null) {
+                        candidates.putIfAbsent(e.slug(), e);
+                    }
+                }
+            }
+            store.replaceIndexCliffs(big);
+            boolean allOk = true;
+            for (UnlockSource.IndexEntry e : candidates.values()) {
+                if (store.protocolFetchedOn(e.slug(), today)) continue;
+                try {
+                    JsonNode file = unlocks.protocol(e.slug());
+                    store.clearFutureUnlocks(e.slug(), today.minusDays(1));
+                    String perp = perpFor(e.symbol(), inst);
+                    for (ShortBookRules.Cliff c : ShortBookRules.cliffs(file)) {
+                        if (c.day().isBefore(today.minusDays(1)) || c.day().isAfter(today.plusDays(60))) continue;
+                        store.upsertUnlock(new Unlock(e.slug(), c.day(), e.symbol(), perp, c.tokens(), c.circBefore(), c.frac(),
+                                today.toString()), now);
+                    }
+                    // 没有 cliff 也留一行占位（fetched_day = 今天），重试时不再抓
+                    if (!store.protocolFetchedOn(e.slug(), today)) {
+                        store.upsertUnlock(new Unlock(e.slug(), LocalDate.EPOCH, e.symbol(), perp, 0, 0, 0, today.toString()), now);
+                    }
+                } catch (ShortBookDataException ex) {
+                    if (ex.notFound()) {
+                        problems.add("DefiLlama 没有 emissions/" + e.slug() + "（跳过这个协议）");
+                        continue;
+                    }
+                    allOk = false;
+                    problems.add("DefiLlama emissions/" + e.slug() + "：" + ex.getMessage());
+                    if (ex.getMessage() != null && ex.getMessage().contains("429")) break;
+                }
+            }
+            store.sourceTried(SRC_EMISSIONS, today, allOk, now, allOk ? null : "部分协议文件没取到");
+            return allOk;
+        } catch (RuntimeException e) {
+            store.sourceTried(SRC_EMISSIONS, today, false, now, e.getMessage());
+            problems.add("DefiLlama 解锁数据：" + e.getMessage());
+            log.warn("影子做空账本：取不到 DefiLlama 解锁数据，今天不开 U1：{}", e.toString());
+            return false;
+        }
+    }
+
+    // ---------- 持仓
+
+    private void update(Pos p, Instant now, List<String> actions, List<String> problems, Alerts a) {
+        LocalDate today = ShortBookRules.today(now);
+        long nowMs = now.toEpochMilli();
+        long exitCloseMs = closeMs(p.exitDay());
+        int limit = (int) Math.min(200, ChronoUnit.DAYS.between(p.entryDay(), today) + 3);
+        List<Kline> bars = market.dailyKlines(p.symbol(), limit);
+        Double maxHigh = p.maxHigh();
+        Kline exitBar = null;
+        Kline last = null;
+        for (Kline k : bars) {
+            if (k.openTime() < closeMs(p.entryDay()) || k.openTime() > startMs(p.exitDay())) continue;
+            maxHigh = maxHigh == null ? k.high() : Math.max(maxHigh, k.high());
+            if (k.openTime() == startMs(p.exitDay())) exitBar = k;
+            last = k;
+        }
+        if (maxHigh != null && ShortBookRules.liquidated(p.entryPrice(), maxHigh)) {
+            double px = p.entryPrice() * ShortBookRules.LIQUIDATION_MULT;
+            store.mark(p.id(), maxHigh, px, -p.notional(), now);
+            store.close(p, px, "LIQUIDATED", -p.notional(), now,
+                    String.format(Locale.ROOT, "日线最高 %.8g ≥ 开仓价 2 倍，按爆仓记账（实盘会被强平）", maxHigh));
+            actions.add(p.book() + " " + p.symbol() + " 触及爆仓线，亏 " + Math.round(p.notional()) + " U");
+            a.send("shortbook:liq:" + p.book() + ":" + p.id(), String.format(Locale.ROOT,
+                    "🩳 影子做空 %s：%s 价格翻倍触及 1 倍空单爆仓线，按爆仓记账 −%.0f U（影子，不涉及真钱）", p.book(), p.symbol(),
+                    p.notional()));
+            return;
+        }
+        // 资金费：[已计到, min(现在, 计划平仓时刻)) 内的每一期
+        double funding = p.fundingUsdt();
+        long fundedUntil = p.fundingUntilMs();
+        long until = Math.min(nowMs, exitCloseMs);
+        if (until > fundedUntil) {
+            try {
+                double sum = 0;
+                int n = 0;
+                for (FundingRate f : market.funding(p.symbol(), fundedUntil, until - 1)) {
+                    if (f.timeMs() < fundedUntil || f.timeMs() >= until) continue;
+                    sum += f.rate() * p.notional();
+                    n++;
+                }
+                store.addFunding(p, sum, n, until, now);
+                funding += sum;
+                fundedUntil = until;
+            } catch (RuntimeException e) {
+                problems.add(p.book() + " " + p.symbol() + " 资金费本轮没取到：" + e.getMessage());
+            }
+        }
+        if (nowMs >= exitCloseMs) {
+            if (exitBar == null) {
+                problems.add(p.book() + " " + p.symbol() + " 缺 " + p.exitDay() + " 日线，暂不平仓");
+                return;
+            }
+            boolean fundingComplete = fundedUntil >= exitCloseMs;
+            if (!fundingComplete && now.isBefore(Instant.ofEpochMilli(exitCloseMs).plus(FUNDING_GRACE))) {
+                problems.add(p.book() + " " + p.symbol() + " 资金费没取全，暂不平仓");
+                return;
+            }
+            double pnl = ShortBookRules.shortNet(p.entryPrice(), exitBar.close(), funding / p.notional()) * p.notional();
+            store.mark(p.id(), maxHigh, exitBar.close(), pnl, now);
+            store.close(p, exitBar.close(), "PLANNED", pnl, now, fundingComplete ? null : "资金费只计到 " + Instant.ofEpochMilli(fundedUntil));
+            actions.add(String.format(Locale.ROOT, "%s %s 平仓 %+.2f U", p.book(), p.symbol(), pnl));
+            return;
+        }
+        if (last == null) return;   // 开仓后的第一根日线还没出来
+        double net = ShortBookRules.shortNet(p.entryPrice(), last.close(), funding / p.notional()) * p.notional();
+        store.mark(p.id(), maxHigh, last.close(), net, now);
+    }
+
+    private void checkDrawdown(Instant now, List<String> actions, Alerts a) {
+        for (String book : List.of(ShortBookRules.U1, ShortBookRules.N3)) {
+            var st = store.state(book).orElse(null);
+            if (st == null) continue;
+            double nav = CAPITAL + store.realized(book) + store.unrealized(book);
+            double peak = Math.max(st.navPeak(), nav);
+            if (peak > st.navPeak()) store.updatePeak(book, peak);
+            double dd = (peak - nav) / peak;
+            if (st.active() && dd > ShortBookRules.DD_STOP) {
+                String note = String.format(Locale.ROOT, "净值回撤 %.1f%% > 25%%，停开新仓，持仓按规则平", dd * 100);
+                store.stop(book, now, note);
+                store.event(book, now, "DD_STOP", null, nav, note);
+                actions.add(book + " " + note);
+                a.send("shortbook:ddstop:" + book, "🩳 影子做空 " + book + "：" + note + "（影子，不涉及真钱）");
+            }
+        }
+    }
+
+    // ---------- 开仓
+
+    private void noData(String book, LocalDate today, Instant now, String why) {
+        if (!store.eventToday(book, "NO_DATA", today)) store.event(book, now, "NO_DATA", null, null, why);
+    }
+
+    /** 某个合约某天（UTC）的已收盘日线收盘价；还没收盘或取不到时返回 null。 */
+    private Double closeOf(String symbol, LocalDate day, Instant now, int limit) {
+        if (now.toEpochMilli() < closeMs(day)) return null;
+        for (Kline k : market.dailyKlines(symbol, limit)) {
+            if (k.openTime() == startMs(day)) return k.close();
+        }
+        return null;
+    }
+
+    private boolean active(String book) {
+        return store.state(book).map(ShortBookStore.State::active).orElse(false);
+    }
+
+    private void enterU1(LocalDate today, Instant now, boolean unlockOk, List<String> actions, List<String> problems) {
+        if (!active(ShortBookRules.U1)) return;
+        if (!unlockOk) {
+            noData(ShortBookRules.U1, today, now, "今天没取到 DefiLlama 解锁数据，不开新仓（已开仓位照常按规则平）");
+            return;
+        }
+        Map<String, Instrument> inst = instrumentMap();
+        LocalDate unlockDay = ShortBookRules.u1UnlockDayEnterableOn(today);
+        LocalDate entryDay = ShortBookRules.u1EntryDay(unlockDay);
+        Map<String, Unlock> byPerp = new LinkedHashMap<>();
+        for (Unlock u : store.unlocks(unlockDay, unlockDay)) {
+            if (u.perp() == null || u.frac() < ShortBookRules.MIN_UNLOCK_FRAC || !today.toString().equals(u.fetchedDay())) continue;
+            byPerp.putIfAbsent(u.perp(), u);
+        }
+        for (Unlock u : byPerp.values()) {
+            String key = u.perp() + ":" + unlockDay;
+            if (store.exists(ShortBookRules.U1, key)) continue;
+            Instrument i = inst.get(u.perp());
+            if (i == null || !"Trading".equals(i.status())) continue;
+            try {
+                Double px = closeOf(u.perp(), entryDay, now, 3);
+                if (px == null) {
+                    problems.add("U1 " + u.perp() + " 缺 " + entryDay + " 收盘价，下一轮再试");
+                    continue;
+                }
+                String detail = String.format(Locale.ROOT, "%s 解锁 %s，占解锁前流通 %.2f%%", u.slug(), unlockDay, u.frac() * 100);
+                store.openPosition(ShortBookRules.U1, key, u.perp(), null, entryDay, unlockDay, px, now, detail);
+                actions.add("U1 开空 " + u.perp() + "（" + detail + "）");
+            } catch (RuntimeException e) {
+                problems.add("U1 " + u.perp() + "：" + e.getMessage());
+            }
+        }
+    }
+
+    private void enterN3(LocalDate today, Instant now, List<String> actions, List<String> problems) {
+        if (!active(ShortBookRules.N3)) return;
+        if (store.okDay(SRC_N3_SCAN).filter(today.toString()::equals).isPresent()) return;
+        boolean allOk = true;
+        for (Instrument i : store.instruments()) {
+            if (!"Trading".equals(i.status()) || ShortBookRules.excludedBase(i.symbol())) continue;
+            LocalDate launch = dayOf(i.launchMs());
+            if (launch.isBefore(today.minusDays(7)) || launch.isAfter(today.minusDays(ShortBookRules.N3_ENTRY_K + 1))) continue;
+            try {
+                List<Kline> bars = market.dailyKlines(i.symbol(), 200);
+                if (bars.isEmpty() || bars.size() >= 200) continue;
+                LocalDate first = dayOf(bars.get(0).openTime());
+                if (!first.plusDays(ShortBookRules.N3_ENTRY_K + 1).equals(today)) continue;
+                String key = i.symbol() + ":" + first;
+                if (store.exists(ShortBookRules.N3, key)) continue;
+                LocalDate entryDay = first.plusDays(ShortBookRules.N3_ENTRY_K);
+                LocalDate exitDay = first.plusDays(ShortBookRules.N3_EXIT_K);
+                Kline eb = bars.stream().filter(k -> k.openTime() == startMs(entryDay)).findFirst().orElse(null);
+                if (eb == null || now.toEpochMilli() < closeMs(entryDay)) {
+                    allOk = false;
+                    problems.add("N3 " + i.symbol() + " 缺 " + entryDay + " 收盘价，下一轮再试");
+                    continue;
+                }
+                String detail = "上线日 " + first + "（事后补加的假设，只做前向验证）";
+                store.openPosition(ShortBookRules.N3, key, i.symbol(), null, entryDay, exitDay, eb.close(), now, detail);
+                actions.add("N3 开空 " + i.symbol() + "（" + detail + "）");
+            } catch (RuntimeException e) {
+                allOk = false;
+                problems.add("N3 " + i.symbol() + "：" + e.getMessage());
+            }
+        }
+        if (allOk) store.sourceTried(SRC_N3_SCAN, today, true, now, null);
+    }
+
+    /** 今天开的主账本仓位还没有随机基准的，补开（失败下一轮再试）。 */
+    private void fillMissingBaselines(LocalDate today, Instant now, List<String> actions, List<String> problems) {
+        for (String main : List.of(ShortBookRules.U1, ShortBookRules.N3)) {
+            String rbook = ShortBookRules.RANDOM_OF.get(main);
+            for (Pos p : store.positions(main)) {
+                if (!p.entryDay().equals(today.minusDays(1)) || store.exists(rbook, "R:" + p.id())) continue;
+                try {
+                    openBaseline(rbook, p, today, now, actions);
+                } catch (RuntimeException e) {
+                    problems.add(rbook + " 随机基准（对应 " + p.symbol() + "）：" + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /** 随机基准的候选：上线满 60 天、在交易、不是 BTC/ETH、不是主账本这个币、基准账本里没有持仓；U1R 再排除前后 14 天内有 ≥1% 解锁的币。 */
+    List<String> baselinePool(String rbook, Pos main, LocalDate today) {
+        long maxLaunch = startMs(today.minusDays(ShortBookRules.RANDOM_MIN_AGE_DAYS));
+        Set<String> held = store.positions(rbook).stream().filter(Pos::open).map(Pos::symbol).collect(Collectors.toSet());
+        Set<String> nearUnlock = ShortBookRules.U1_RANDOM.equals(rbook)
+                ? store.symbolsWithBigUnlock(main.entryDay().minusDays(ShortBookRules.RANDOM_UNLOCK_GAP_DAYS),
+                        main.exitDay().plusDays(ShortBookRules.RANDOM_UNLOCK_GAP_DAYS))
+                : Set.of();
+        List<String> pool = new ArrayList<>();
+        for (Instrument i : store.instruments()) {
+            if (!"Trading".equals(i.status()) || i.launchMs() > maxLaunch || ShortBookRules.excludedBase(i.symbol())
+                    || i.symbol().equals(main.symbol()) || held.contains(i.symbol()) || nearUnlock.contains(tokenOf(i))) {
+                continue;
+            }
+            pool.add(i.symbol());
+        }
+        pool.sort(Comparator.naturalOrder());
+        Collections.shuffle(pool, new Random(seed(rbook + ":" + main.id() + ":" + main.eventKey())));
+        return pool;
+    }
+
+    static long seed(String s) {
+        long h = 1125899906842597L;
+        for (int i = 0; i < s.length(); i++) h = 31 * h + s.charAt(i);
+        return h;
+    }
+
+    private void openBaseline(String rbook, Pos main, LocalDate today, Instant now, List<String> actions) {
+        List<String> pool = baselinePool(rbook, main, today);
+        int limit = (int) Math.min(200, ChronoUnit.DAYS.between(main.entryDay(), today) + 3);
+        for (String sym : pool.subList(0, Math.min(RANDOM_TRIES, pool.size()))) {
+            Double px;
+            try {
+                px = closeOf(sym, main.entryDay(), now, limit);
+            } catch (RuntimeException e) {
+                continue;
+            }
+            if (px == null) continue;
+            store.openPosition(rbook, "R:" + main.id(), sym, main.id(), main.entryDay(), main.exitDay(), px, now,
+                    "随机基准，对应 " + main.book() + " " + main.symbol());
+            actions.add(rbook + " 随机基准开空 " + sym + "（对应 " + main.symbol() + "）");
+            return;
+        }
+        throw new ShortBookDataException("候选 " + pool.size() + " 个，前 " + RANDOM_TRIES + " 个都取不到开仓日收盘价");
+    }
+}

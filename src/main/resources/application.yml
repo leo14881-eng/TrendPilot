@@ -360,6 +360,13 @@ trendpilot.v3:
 trendpilot.btc-trend:
   enabled: true
 
+# 影子做空账本（2026-12-01 起，前向验证 3 个月到约 2027-03-01，见 docs/规则说明.md 第 19 节）：纯影子，不接真钱、不下单。
+# U1 = 代币解锁前 7 天 1 倍做空；N3 = 做空 Bybit 新上线永续（事后补加的假设）；U1R / N3R = 同一账本里的随机基准。
+# 数据：DefiLlama 免费数据集（解锁索引每天 1 次 + 有候选事件的协议文件）、Bybit 永续公开行情和资金费（只拉持仓和候选的币）。
+trendpilot.short-books:
+  enabled: true
+  emissions-url: https://defillama-datasets.llama.fi
+
 # LP 影子盘（Uniswap V3 做市 + 合约对冲，只读影子，见 docs/规则说明.md "LP 影子盘"）：每分钟读各池子的链上状态，
 # ETH 池 3 个（2026-10-30 起）、BTC 池 2 个和稳定币池 2 个（2026-11-03 起，用户同意），独立表 lp_*，不影响其他账本。
 # 只用公开 RPC、Binance 公开行情和（新池子上线前一次）GeckoTerminal 公开成交量，不需要任何密钥。

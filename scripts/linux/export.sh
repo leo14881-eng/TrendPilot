@@ -106,6 +106,13 @@ if has_table lp_pool_snapshot; then
             ROUND(AVG(perp_mark), 2) AS avg_perp_mark, ROUND(AVG(funding_rate), 8) AS avg_funding
         FROM lp_pool_snapshot WHERE ts >= $LP_SINCE GROUP BY pool, day ORDER BY pool, day;"
 fi
+# 影子做空账本（规则说明第 19 节，U1 / U1R / N3 / N3R）：仓位、状态、数据源、解锁事件、合约列表都是小表，全导；
+# 事件和净值点取最近 16 天
+for t in short_book_state short_book_position short_book_source unlock_event unlock_index_cliff perp_instrument; do
+    tbl "$t"
+done
+tbl short_book_event "WHERE at >= '$SINCE'"
+tbl short_book_equity "WHERE at >= '$SINCE'"
 # LP 日报 / 周报（服务器生成的 Markdown，只含数字和策略名）：最近 16 天
 REPORTS="$APP_DIR/data/reports"
 if [ -d "$REPORTS" ]; then
