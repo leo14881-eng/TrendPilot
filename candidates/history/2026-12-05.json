@@ -1,0 +1,734 @@
+{
+  "schema" : 1,
+  "generatedAt" : "2026-12-05T10:52:41.274879600Z",
+  "grid" : "weekly",
+  "strategyVersion" : "v3.4b-2026-10-23-baseline",
+  "dataFrom" : "2022-10-01",
+  "dataTo" : "2026-12-04",
+  "validationFrom" : "2025-08-05",
+  "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly",
+  "baseline" : {
+    "full" : {
+      "trades" : 15724,
+      "equity" : 16044.32,
+      "maxDrawdown" : 14538.46
+    },
+    "validation" : {
+      "trades" : 4451,
+      "equity" : -7898.76,
+      "maxDrawdown" : 11234.44
+    }
+  },
+  "candidates" : [ {
+    "id" : "W_H1_BTC24h>1.5_半仓",
+    "group" : "H1",
+    "overrides" : {
+      "btc24h-above-pct" : "1.5",
+      "hot-entry" : "HALF"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 0.28,
+      "trades" : 17563,
+      "maxDrawdown" : 14910.64,
+      "equity" : 4965.19,
+      "calmar" : 0.33,
+      "navDrawdownPct" : 39.9
+    },
+    "validation" : {
+      "maxDrawdown" : 11864.34,
+      "perTrade" : -1.96,
+      "trades" : 4582,
+      "equity" : -9035.4
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 0.74,
+        "perTrade" : 0.28,
+        "trades" : 17563,
+        "maxDrawdown" : 14910.64,
+        "equity" : 4965.19
+      },
+      "wick75" : {
+        "equity" : -16179.66,
+        "trades" : 12603,
+        "perTradeDiffCi95" : 1.54,
+        "perTradeCi95" : 0.86,
+        "perTradeDiffVsBase" : 0.6,
+        "perTrade" : -1.28,
+        "maxDrawdown" : 19807.77
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_H1_币24h5-10_半仓",
+    "group" : "H1",
+    "overrides" : {
+      "coin24h-band-pct" : "5-10",
+      "hot-entry" : "HALF"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : false,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : -0.04,
+      "trades" : 16514,
+      "maxDrawdown" : 21045.51,
+      "equity" : -667.87,
+      "calmar" : -0.03,
+      "navDrawdownPct" : 52.12
+    },
+    "validation" : {
+      "maxDrawdown" : 14793.83,
+      "perTrade" : -3.19,
+      "trades" : 4376,
+      "equity" : -13929.0
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 0.86,
+        "perTrade" : -0.04,
+        "trades" : 16514,
+        "maxDrawdown" : 21045.51,
+        "equity" : -667.87
+      },
+      "wick75" : {
+        "equity" : -13359.02,
+        "trades" : 11315,
+        "perTradeDiffCi95" : 1.63,
+        "perTradeCi95" : 1.02,
+        "perTradeDiffVsBase" : 0.7,
+        "perTrade" : -1.18,
+        "maxDrawdown" : 15726.42
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_H2_24h_浮盈<1%_亏>4%",
+    "group" : "H2",
+    "overrides" : {
+      "early-exit-hours" : "24",
+      "early-exit-loss-pct" : "4",
+      "early-exit-max-mfe-pct" : "1"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : false,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : false,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : -0.9,
+      "trades" : 13574,
+      "maxDrawdown" : 18772.82,
+      "equity" : -12161.14,
+      "calmar" : -0.65,
+      "navDrawdownPct" : 74.6
+    },
+    "validation" : {
+      "maxDrawdown" : 9676.81,
+      "perTrade" : -2.56,
+      "trades" : 2954,
+      "equity" : -7731.03
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 0.92,
+        "perTrade" : -0.9,
+        "trades" : 13574,
+        "maxDrawdown" : 18772.82,
+        "equity" : -12161.14
+      },
+      "wick75" : {
+        "equity" : -16081.21,
+        "trades" : 5982,
+        "perTradeDiffCi95" : 1.92,
+        "perTradeCi95" : 1.44,
+        "perTradeDiffVsBase" : -0.81,
+        "perTrade" : -2.69,
+        "maxDrawdown" : 16772.59
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_H2_12h_浮盈<1%_亏>4%",
+    "group" : "H2",
+    "overrides" : {
+      "early-exit-hours" : "12",
+      "early-exit-loss-pct" : "4",
+      "early-exit-max-mfe-pct" : "1"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : -0.72,
+      "trades" : 15292,
+      "maxDrawdown" : 14229.85,
+      "equity" : -11076.0,
+      "calmar" : -0.78,
+      "navDrawdownPct" : 62.8
+    },
+    "validation" : {
+      "maxDrawdown" : 9085.91,
+      "perTrade" : -1.34,
+      "trades" : 3791,
+      "equity" : -5079.81
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 0.85,
+        "perTrade" : -0.72,
+        "trades" : 15292,
+        "maxDrawdown" : 14229.85,
+        "equity" : -11076.0
+      },
+      "wick75" : {
+        "equity" : -16575.99,
+        "trades" : 6981,
+        "perTradeDiffCi95" : 1.77,
+        "perTradeCi95" : 1.22,
+        "perTradeDiffVsBase" : -0.49,
+        "perTrade" : -2.37,
+        "maxDrawdown" : 18719.41
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_H4_放量≤4倍",
+    "group" : "H4",
+    "overrides" : {
+      "max-volume-accel" : "4"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 0.34,
+      "trades" : 15388,
+      "maxDrawdown" : 12190.46,
+      "equity" : 5242.52,
+      "calmar" : 0.43,
+      "navDrawdownPct" : 33.49
+    },
+    "validation" : {
+      "maxDrawdown" : 11494.25,
+      "perTrade" : -1.61,
+      "trades" : 4201,
+      "equity" : -6733.06
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 0.96,
+        "perTrade" : 0.34,
+        "trades" : 15388,
+        "maxDrawdown" : 12190.46,
+        "equity" : 5242.52
+      },
+      "wick75" : {
+        "equity" : -16119.11,
+        "trades" : 11056,
+        "perTradeDiffCi95" : 1.71,
+        "perTradeCi95" : 1.13,
+        "perTradeDiffVsBase" : 0.42,
+        "perTrade" : -1.46,
+        "maxDrawdown" : 22510.31
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_C1_L15_T24",
+    "group" : "exit-rule",
+    "overrides" : {
+      "exit-rule" : "C1_L15_T24"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : -1.53,
+      "trades" : 9222,
+      "maxDrawdown" : 15236.7,
+      "equity" : -14084.33,
+      "calmar" : -0.92,
+      "navDrawdownPct" : 75.15
+    },
+    "validation" : {
+      "maxDrawdown" : 1719.0,
+      "perTrade" : 0.04,
+      "trades" : 1611,
+      "equity" : 27.42
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 1.06,
+        "perTrade" : -1.53,
+        "trades" : 9222,
+        "maxDrawdown" : 15236.7,
+        "equity" : -14084.33
+      },
+      "wick75" : {
+        "equity" : -17218.53,
+        "trades" : 5350,
+        "perTradeDiffCi95" : 1.91,
+        "perTradeCi95" : 1.42,
+        "perTradeDiffVsBase" : -1.34,
+        "perTrade" : -3.22,
+        "maxDrawdown" : 17570.96
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_S1_L12",
+    "group" : "exit-rule",
+    "overrides" : {
+      "exit-rule" : "S1_L12"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 0.02,
+      "trades" : 16026,
+      "maxDrawdown" : 10541.23,
+      "equity" : 381.66,
+      "calmar" : 0.04,
+      "navDrawdownPct" : 38.86
+    },
+    "validation" : {
+      "maxDrawdown" : 8808.11,
+      "perTrade" : 0.02,
+      "trades" : 4556,
+      "equity" : -167.22
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 0.92,
+        "perTrade" : 0.02,
+        "trades" : 16026,
+        "maxDrawdown" : 10541.23,
+        "equity" : 381.66
+      },
+      "wick75" : {
+        "equity" : -17087.63,
+        "trades" : 6557,
+        "perTradeDiffCi95" : 1.89,
+        "perTradeCi95" : 1.39,
+        "perTradeDiffVsBase" : -0.73,
+        "perTrade" : -2.61,
+        "maxDrawdown" : 17301.65
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_M_24h前3",
+    "group" : "momentum",
+    "overrides" : {
+      "max-open" : "17",
+      "momentum-hours" : "24",
+      "momentum-top" : "3"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "PROMISING",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : true,
+      "每笔期望显著更高（全期）" : true,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : true,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 4.23,
+      "trades" : 15278,
+      "maxDrawdown" : 4225.12,
+      "equity" : 64678.15,
+      "calmar" : 15.31,
+      "navDrawdownPct" : 10.46
+    },
+    "validation" : {
+      "maxDrawdown" : 4225.12,
+      "perTrade" : 3.61,
+      "trades" : 4780,
+      "equity" : 17033.88
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 1.06,
+        "perTrade" : 4.23,
+        "trades" : 15278,
+        "maxDrawdown" : 4225.12,
+        "equity" : 64678.15
+      },
+      "wick75" : {
+        "equity" : 9298.55,
+        "trades" : 13639,
+        "perTradeDiffCi95" : 1.74,
+        "perTradeCi95" : 1.19,
+        "perTradeDiffVsBase" : 2.56,
+        "perTrade" : 0.68,
+        "maxDrawdown" : 7216.54
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_rel1h≥4.5",
+    "group" : "rel1h",
+    "overrides" : {
+      "min-buy-rel1h" : "4.5"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "PROMISING",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : true,
+      "每笔期望显著更高（全期）" : true,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : true,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 2.91,
+      "trades" : 12283,
+      "maxDrawdown" : 9504.84,
+      "equity" : 35682.9,
+      "calmar" : 3.75,
+      "navDrawdownPct" : 23.57
+    },
+    "validation" : {
+      "maxDrawdown" : 2758.85,
+      "perTrade" : 4.5,
+      "trades" : 3722,
+      "equity" : 16851.7
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 1.23,
+        "perTrade" : 2.91,
+        "trades" : 12283,
+        "maxDrawdown" : 9504.84,
+        "equity" : 35682.9
+      },
+      "wick75" : {
+        "equity" : -9712.23,
+        "trades" : 9378,
+        "perTradeDiffCi95" : 1.91,
+        "perTradeCi95" : 1.41,
+        "perTradeDiffVsBase" : 0.84,
+        "perTrade" : -1.04,
+        "maxDrawdown" : 20587.67
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_rel1h≥5.855",
+    "group" : "rel1h",
+    "overrides" : {
+      "min-buy-rel1h" : "5.855"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "PROMISING",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : true,
+      "每笔期望显著更高（全期）" : true,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : true,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : true,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 4.83,
+      "trades" : 10998,
+      "maxDrawdown" : 5036.1,
+      "equity" : 53119.82,
+      "calmar" : 10.55,
+      "navDrawdownPct" : 11.16
+    },
+    "validation" : {
+      "maxDrawdown" : 2300.77,
+      "perTrade" : 6.52,
+      "trades" : 3430,
+      "equity" : 22285.71
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 1.35,
+        "perTrade" : 4.83,
+        "trades" : 10998,
+        "maxDrawdown" : 5036.1,
+        "equity" : 53119.82
+      },
+      "wick75" : {
+        "equity" : 819.63,
+        "trades" : 9774,
+        "perTradeDiffCi95" : 1.97,
+        "perTradeCi95" : 1.5,
+        "perTradeDiffVsBase" : 1.96,
+        "perTrade" : 0.08,
+        "maxDrawdown" : 14322.27
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_rel1h≥7.5",
+    "group" : "rel1h",
+    "overrides" : {
+      "min-buy-rel1h" : "7.5"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "PROMISING",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : true,
+      "每笔期望显著更高（全期）" : true,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : true,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 5.45,
+      "trades" : 8924,
+      "maxDrawdown" : 4021.14,
+      "equity" : 48643.31,
+      "calmar" : 12.1,
+      "navDrawdownPct" : 10.76
+    },
+    "validation" : {
+      "maxDrawdown" : 1841.22,
+      "perTrade" : 7.68,
+      "trades" : 2981,
+      "equity" : 22768.49
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 1.63,
+        "perTrade" : 5.45,
+        "trades" : 8924,
+        "maxDrawdown" : 4021.14,
+        "equity" : 48643.31
+      },
+      "wick75" : {
+        "equity" : 6608.76,
+        "trades" : 8243,
+        "perTradeDiffCi95" : 2.16,
+        "perTradeCi95" : 1.75,
+        "perTradeDiffVsBase" : 2.68,
+        "perTrade" : 0.8,
+        "maxDrawdown" : 6372.06
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_rel1h≥5.855_每笔1500",
+    "group" : "size",
+    "overrides" : {
+      "min-buy-rel1h" : "5.855",
+      "trade-usdt" : "1500"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "PROMISING",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : true,
+      "每笔期望显著更高（全期）" : true,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : true,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : true,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 6.66,
+      "trades" : 10173,
+      "maxDrawdown" : 7049.79,
+      "equity" : 67744.18,
+      "calmar" : 9.61,
+      "navDrawdownPct" : 13.37
+    },
+    "validation" : {
+      "maxDrawdown" : 6942.06,
+      "perTrade" : 7.02,
+      "trades" : 3182,
+      "equity" : 22196.56
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 2.14,
+        "perTrade" : 6.66,
+        "trades" : 10173,
+        "maxDrawdown" : 7049.79,
+        "equity" : 67744.18
+      },
+      "wick75" : {
+        "equity" : -1246.47,
+        "trades" : 8758,
+        "perTradeDiffCi95" : 2.69,
+        "perTradeCi95" : 2.37,
+        "perTradeDiffVsBase" : 1.74,
+        "perTrade" : -0.14,
+        "maxDrawdown" : 16114.27
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  }, {
+    "id" : "W_每笔1250",
+    "group" : "size",
+    "overrides" : {
+      "trade-usdt" : "1250"
+    },
+    "config" : { },
+    "sim" : { },
+    "liveCapable" : true,
+    "status" : "WORSE",
+    "checks" : {
+      "验证期和全期合计都不低于基准" : false,
+      "每笔期望显著更高（全期）" : false,
+      "最大回撤不超过基准 ×1.1" : true,
+      "六种行情没有明显变差" : false,
+      "显著好于同规则随机对照" : true,
+      "净值最大回撤 ≤ 25%（绝对上限）" : false,
+      "执行敏感度：上影线 75% 仍为正且显著" : false
+    },
+    "full" : {
+      "perTrade" : 0.86,
+      "trades" : 14134,
+      "maxDrawdown" : 14357.21,
+      "equity" : 12145.46,
+      "calmar" : 0.85,
+      "navDrawdownPct" : 33.93
+    },
+    "validation" : {
+      "maxDrawdown" : 9955.89,
+      "perTrade" : -1.33,
+      "trades" : 3935,
+      "equity" : -5453.42
+    },
+    "executionSensitivity" : {
+      "wickShare" : 0.75,
+      "pass" : false,
+      "wick100" : {
+        "perTradeCi95" : 1.26,
+        "perTrade" : 0.86,
+        "trades" : 14134,
+        "maxDrawdown" : 14357.21,
+        "equity" : 12145.46
+      },
+      "wick75" : {
+        "equity" : -17317.59,
+        "trades" : 5477,
+        "perTradeDiffCi95" : 2.47,
+        "perTradeCi95" : 2.12,
+        "perTradeDiffVsBase" : -1.28,
+        "perTrade" : -3.16,
+        "maxDrawdown" : 18065.76
+      }
+    },
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261205-1042-7b8eafd-weekly/report.md"
+  } ]
+}
