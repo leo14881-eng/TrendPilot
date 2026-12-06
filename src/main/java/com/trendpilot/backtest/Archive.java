@@ -13,8 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -100,6 +102,12 @@ public final class Archive {
                 fs.add(pool.submit(() -> {
                     for (YearMonth m = from; !m.isAfter(to); m = m.plusMonths(1)) {
                         if (fetch(monthlyPath(s, m))) fetched.incrementAndGet();
+                        // Binance publishes the monthly package a few days into the next month: fall back to daily packages
+                        if (recent(m) && !Files.exists(dir.resolve(monthlyPath(s, m)))) {
+                            for (LocalDate d = m.atDay(1); !d.isAfter(m.atEndOfMonth()); d = d.plusDays(1)) {
+                                if (fetch(dailyPath(s, d))) fetched.incrementAndGet();
+                            }
+                        }
                     }
                     if (lastDay != null) {
                         for (LocalDate d = lastDay.withDayOfMonth(1); !d.isAfter(lastDay); d = d.plusDays(1)) {
@@ -130,10 +138,32 @@ public final class Archive {
         return "data/spot/daily/klines/" + s + "/" + interval + "/" + s + "-" + interval + "-" + d + ".zip";
     }
 
-    /** @return 是否新下载了；已有或不存在都返回 false（不存在记一个 .none 标记，不重复请求）。 */
+    /** Months recent enough that a missing monthly package may just not be published yet (the cache keeps "missing" markers). */
+    static boolean recent(YearMonth m) {
+        return !m.isBefore(YearMonth.now(ZoneOffset.UTC).minusMonths(2));
+    }
+
+    private static final Pattern PERIOD = Pattern.compile("-(\\d{4}-\\d{2}(?:-\\d{2})?)\\.zip$");
+
+    /**
+     * A "missing" marker for a package of the last ~2 months is only trusted for 12 hours: the Actions cache keeps markers
+     * forever, and a monthly package requested before Binance published it would otherwise stay missing (2026-12-05 weekly
+     * backtest and the 12-06 studies ran without any November 2026 data).
+     */
+    static boolean staleMarker(String rel, Path none) throws IOException {
+        Matcher m = PERIOD.matcher(rel);
+        if (!m.find()) return false;
+        String p = m.group(1);
+        YearMonth ym = YearMonth.parse(p.substring(0, 7));
+        if (!recent(ym)) return false;
+        return Files.getLastModifiedTime(none).toInstant().isBefore(Instant.now().minus(Duration.ofHours(12)));
+    }
+
+    /** @return 是否新下载了；已有或不存在都返回 false（不存在记一个 .none 标记，不重复请求；最近两个月的标记 12 小时后重试）。 */
     boolean fetch(String rel) throws IOException, InterruptedException {
         Path target = dir.resolve(rel);
         Path none = dir.resolve(rel + ".none");
+        if (!Files.exists(target) && Files.exists(none) && staleMarker(rel, none)) Files.delete(none);
         if (Files.exists(target) || Files.exists(none)) return false;
         Files.createDirectories(target.getParent());
         for (int attempt = 1; ; attempt++) {
@@ -178,7 +208,13 @@ public final class Archive {
     public Series load(String symbol, long start, int size, YearMonth from, YearMonth to, LocalDate lastDay) throws IOException {
         Series s = new Series(symbol, start, size);
         boolean any = false;
-        for (YearMonth m = from; !m.isAfter(to); m = m.plusMonths(1)) any |= read(dir.resolve(monthlyPath(symbol, m)), s, step);
+        for (YearMonth m = from; !m.isAfter(to); m = m.plusMonths(1)) {
+            boolean got = read(dir.resolve(monthlyPath(symbol, m)), s, step);
+            if (!got && recent(m)) {
+                for (LocalDate d = m.atDay(1); !d.isAfter(m.atEndOfMonth()); d = d.plusDays(1)) got |= read(dir.resolve(dailyPath(symbol, d)), s, step);
+            }
+            any |= got;
+        }
         if (lastDay != null) {
             for (LocalDate d = lastDay.withDayOfMonth(1); !d.isAfter(lastDay); d = d.plusDays(1)) {
                 any |= read(dir.resolve(dailyPath(symbol, d)), s, step);
