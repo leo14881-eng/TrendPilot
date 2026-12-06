@@ -35,6 +35,9 @@ import com.trendpilot.universe.UniverseFilter;
  * <li>退出：与 V2 相同的退出规则，卖出按真实全数量盘口模拟成交（含滑点）。不加仓、不占 V2 资金、不发 Telegram。</li>
  * </ul>
  * 每周复盘比较 V2D15 与 V2 的净收益、胜率、回撤和滑点；满足设计文档第 8.1 节才会调整正式门槛。
+ * <p>
+ * <b>停用（用户 2026-12-06 决定）</b>：{@code trendpilot.depth-variant.retired: true} 时不再开新仓，现有持仓按原退出规则
+ * （含 FastWatch）卖完；记录全部保留。结论：深度门槛维持 3 万（见 docs/策略对比记录/2026-12-06-V2D15深度门槛结论.md）。
  */
 @Component
 public class DepthVariantTracker {
@@ -47,16 +50,41 @@ public class DepthVariantTracker {
     private final ExitPolicy exitPolicy;
     private final double minDepthUsdt;
     private final com.trendpilot.monitor.LossGuard guard;
+    private final boolean retired;
+    private com.trendpilot.job.AppState state;
+
+    public static final String RETIRED_NOTE = "已停用（结论：深度门槛维持 3 万）";
+    /** app_state 里的停用标记（状态摘要读取）。 */
+    public static final String STATE_KEY = "depth-variant:retired";
 
     public DepthVariantTracker(DepthVariantBook book, Markets markets, EarlySignalCalculator signals,
                                ExitPolicy exitPolicy, com.trendpilot.monitor.LossGuard guard,
-                               @Value("${trendpilot.variants.depth-min-usdt:15000}") double minDepthUsdt) {
+                               @Value("${trendpilot.variants.depth-min-usdt:15000}") double minDepthUsdt,
+                               @Value("${trendpilot.depth-variant.retired:false}") boolean retired) {
         this.guard = guard;
+        this.retired = retired;
         this.book = book;
         this.markets = markets;
         this.signals = signals;
         this.exitPolicy = exitPolicy;
         this.minDepthUsdt = minDepthUsdt;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setState(com.trendpilot.job.AppState state) {
+        this.state = state;
+    }
+
+    /** 停用后不再开新仓（持仓照常按规则卖完）。 */
+    public boolean retired() {
+        return retired;
+    }
+
+    /** 日报、每日汇总用的状态说明。 */
+    public String statusNote() {
+        if (!retired) return "运行中（深度门槛放宽到 " + String.format(java.util.Locale.ROOT, "%.0f", minDepthUsdt) + "，对照用）";
+        int open = book.positions().size();
+        return open == 0 ? RETIRED_NOTE : "停开新仓，剩余 " + open + " 个持仓按原规则卖完后" + RETIRED_NOTE;
     }
 
     public double minDepthUsdt() {
@@ -75,7 +103,9 @@ public class DepthVariantTracker {
 
     /** relaxed：按放宽门槛重新审核的结果（只有 BUY 新开仓才进入）。@return 本轮进入的标的 */
     public List<String> enter(String gen, Instant now, Map<String, Venue> venueOf, List<ReviewResult> relaxed) {
+        if (state != null) state.put(STATE_KEY, Boolean.toString(retired));
         List<String> entered = new ArrayList<>();
+        if (retired) return entered;
         for (ReviewResult r : relaxed) {
             if (!r.approved() || r.action() != com.trendpilot.capital.Action.BUY || r.fill() == null) continue;
             if (book.position(r.symbol()).isPresent()) continue;

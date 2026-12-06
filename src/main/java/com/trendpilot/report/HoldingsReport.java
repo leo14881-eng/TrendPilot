@@ -89,6 +89,13 @@ public class HoldingsReport {
     private org.springframework.beans.factory.ObjectProvider<com.trendpilot.variant.ParamSets> paramSets;
     private org.springframework.beans.factory.ObjectProvider<com.trendpilot.variant.AutoPromoter> promoter;
 
+    private org.springframework.beans.factory.ObjectProvider<com.trendpilot.observation.DepthVariantTracker> depthTracker;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setDepthTracker(org.springframework.beans.factory.ObjectProvider<com.trendpilot.observation.DepthVariantTracker> t) {
+        this.depthTracker = t;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     void setOptimize(org.springframework.beans.factory.ObjectProvider<com.trendpilot.variant.VariantRegistry> variants,
                      org.springframework.beans.factory.ObjectProvider<com.trendpilot.variant.ParamSets> paramSets,
@@ -448,6 +455,10 @@ public class HoldingsReport {
             out.add(String.format(Locale.ROOT, "- **%s**（%s，%s 起）合计 %s U；%s", v.name(),
                     com.trendpilot.variant.VariantRegistry.statusLabel(v), v.startedAt().atZone(zone).toLocalDate(),
                     signed(v.book().realizedPnl()), v.overrides().describe()));
+        }
+        var dt = depthTracker == null ? null : depthTracker.getIfAvailable();
+        if (dt != null) {
+            out.add("- **V2D15**（深度门槛放宽对照）：" + dt.statusNote() + "；" + dt.book().stats().shortLine());
         }
         var pr = promoter == null ? null : promoter.getIfAvailable();
         if (pr != null) pr.latestLines().forEach(l -> out.add("- 评估：" + l));

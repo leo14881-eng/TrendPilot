@@ -97,7 +97,7 @@ class ShadowFlowTest {
         bybit.reset();
         markets.invalidate();
         for (String t : new String[]{"position", "shadow_event", "early_seen", "notification_outbox", "app_state",
-                "kline_15m", "v1_position", "replay_outcome", "missed_replay", "signal_log", "signal_episode", "signal_track_bar", "signal_outcome", "signal_pullback", "exit_rule_eval", "variant_trade", "equity_curve", "decision_log", "v5_position"}) {
+                "kline_15m", "v1_position", "replay_outcome", "missed_replay", "signal_log", "signal_episode", "signal_track_bar", "signal_outcome", "signal_pullback", "exit_rule_eval", "variant_trade", "equity_curve", "decision_log", "v5_position", "v2d_position"}) {
             jdbc.sql("DELETE FROM " + t).update();
         }
         // 身份资料：测试标的在 CoinGecko 上唯一对应一个项目（资料时间放在测试截面之后，不算过期）
@@ -221,6 +221,46 @@ class ShadowFlowTest {
         assertThat(d.entries()).isEmpty();
         assertThat(d.pools()).contains("CATEGORY_DATA_MISSING");
         assertThat(book.positions()).isEmpty();
+    }
+
+    @Autowired com.trendpilot.observation.DepthVariantTracker depthTracker;
+
+    @Test
+    void retiredDepthVariantOpensNothingButStillSellsItsHoldings() {
+        assertThat(depthTracker.retired()).isTrue();
+        Instant t0 = Instant.parse("2026-10-14T10:17:00Z");
+        market.put("BTCUSDT", 1.0, TestData.flatQuarters(t0, 60000), TestData.book("BTCUSDT", 60000, 1, 100, t0));
+        // 盘口深度约 2 万 U：低于 V2 的 3 万门槛、高于 V2D15 的 1.5 万（停用前这里会进 V2D15）
+        market.put("ABCUSDT", 5.0, TestData.strongQuarters(t0), TestData.book("ABCUSDT", 104, 2, 10, t0));
+        for (String s : new String[]{"AAAUSDT", "BBXUSDT", "CCCUSDT"}) {
+            market.put(s, 2.0, TestData.flatQuarters(t0, 10), null);
+        }
+        DiscoveryJob.Report d = discovery.runOnce(t0);
+        assertThat(d.entries()).isEmpty(); // V2 照旧只因深度不足拒绝
+        assertThat(jdbc.sql("SELECT reasons FROM decision_log WHERE symbol = 'ABCUSDT'").query(String.class).list())
+                .anyMatch(r -> r.equals("DEPTH_LT_30000.0"));
+        assertThat(depthTracker.book().positions()).isEmpty();
+        assertThat(jdbc.sql("SELECT value FROM app_state WHERE key = 'depth-variant:retired'").query(String.class).single())
+                .isEqualTo("true");
+
+        // 停用前留下的持仓：照原规则（利润保护）卖出
+        var fill = com.trendpilot.market.ExecutionSimulator.buy(TestData.book("ABCUSDT", 104, 2, 100, t0),
+                java.math.BigDecimal.valueOf(1000), 0.001);
+        depthTracker.book().open(Venue.BINANCE, "ABCUSDT", fill, "G-OLD", t0);
+        assertThat(depthTracker.statusNote()).isEqualTo("停开新仓，剩余 1 个持仓按原规则卖完后已停用（结论：深度门槛维持 3 万）");
+        Instant t1 = t0.plusSeconds(300);
+        market.books.put("ABCUSDT", TestData.book("ABCUSDT", 107.2, 2, 100, t1));
+        markets.invalidate();
+        monitor.runOnce(t1);
+        assertThat(depthTracker.book().positions().getFirst().protectArmed()).isTrue();
+        Instant t2 = t1.plusSeconds(300);
+        market.books.put("ABCUSDT", TestData.book("ABCUSDT", 104.7, 2, 100, t2));
+        markets.invalidate();
+        monitor.runOnce(t2);
+        assertThat(depthTracker.book().positions()).isEmpty();
+        assertThat(depthTracker.book().realizedPnl()).isPositive();
+        assertThat(depthTracker.statusNote()).isEqualTo("已停用（结论：深度门槛维持 3 万）");
+        assertThat(holdings.markdown(t2.plusSeconds(60))).contains("**V2D15**（深度门槛放宽对照）：已停用（结论：深度门槛维持 3 万）");
     }
 
     @Test

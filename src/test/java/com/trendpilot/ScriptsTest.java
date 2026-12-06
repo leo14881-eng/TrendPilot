@@ -89,6 +89,7 @@ class ScriptsTest {
         assertThat(sh).contains("day_start=$(date -u -d \"$(TZ=Asia/Ho_Chi_Minh date +%F) 00:00 +07:00\" +%Y-%m-%dT%H:%M:%S)");
         assertThat(sh).contains("今天（越南时间）开仓").contains("今天（越南时间）成交笔数");
         assertThat(sh).contains("稳定币参考偏离").contains("key = 'stable:refs'").contains("key = 'stable:at'");
+        assertThat(sh).contains("key = 'depth-variant:retired'").contains("已停用（结论：深度门槛维持 3 万）");
     }
 
     @Test

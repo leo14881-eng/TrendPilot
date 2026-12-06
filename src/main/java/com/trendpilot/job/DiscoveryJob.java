@@ -392,8 +392,8 @@ public class DiscoveryJob {
                         : com.trendpilot.variant.VariantRules.review(reviewer, params, in, v2Overrides);
                 results.add(v2);
                 venueOf.put(s.symbol(), c.venue());
-                // 深度门槛放宽对照（V2D15）：V2 只因深度不足被拒的新开仓，用对照账本自己的卖出记录、放宽后的深度门槛重新审核
-                if (pos == null && com.trendpilot.observation.DepthVariantTracker.rejectedOnlyForDepth(v2)) {
+                // 深度门槛放宽对照（V2D15）：V2 只因深度不足被拒的新开仓，用对照账本自己的卖出记录、放宽后的深度门槛重新审核；停用后不再审核
+                if (pos == null && !depthVariant.retired() && com.trendpilot.observation.DepthVariantTracker.rejectedOnlyForDepth(v2)) {
                     var vb = depthVariant.book();
                     Instant vExit = vb.lastExit(s.symbol()).orElse(null);
                     int vEarly = vExit == null ? 0 : book.earlyObservationsSince(s.symbol(), vExit);

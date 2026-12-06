@@ -401,6 +401,19 @@ public class HealthJob {
                 "每日汇总完整明细（含 V1 全部持仓、运行情况）");
     }
 
+    private org.springframework.beans.factory.ObjectProvider<com.trendpilot.observation.DepthVariantTracker> depthTracker;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setDepthTracker(org.springframework.beans.factory.ObjectProvider<com.trendpilot.observation.DepthVariantTracker> t) {
+        this.depthTracker = t;
+    }
+
+    /** V2D15 状态（运行中 / 停开新仓 / 已停用）。 */
+    private String depthNote() {
+        var t = depthTracker == null ? null : depthTracker.getIfAvailable();
+        return t == null ? "状态未知" : t.statusNote();
+    }
+
     public Digest digest(Instant now) {
         List<Position> positions = book.positions();
         String head = String.format(Locale.ROOT, "持仓 %d 个，占用成本 %.2f U，已实现盈亏 %.2f U",
@@ -438,7 +451,7 @@ public class HealthJob {
         b.add("");
         b.add("📈 累计对比");
         b.add(v2Stats.shortLine());
-        b.add(dStats.shortLine() + "（深度门槛放宽，对照用）");
+        b.add(dStats.shortLine() + "（深度门槛放宽，对照用；" + depthNote() + "）");
         b.add(sStats.shortLine() + "（强信号买入，对照用）");
         List<String[]> vLines = variantLines();
         vLines.forEach(l -> b.add(l[0]));
@@ -467,7 +480,7 @@ public class HealthJob {
         f.add("");
         f.add("## 累计对比");
         f.add("- " + v2Stats.line());
-        f.add("- " + dStats.line() + "（深度门槛放宽到 15000 时多买的币，对照用）");
+        f.add("- " + dStats.line() + "（深度门槛放宽到 15000 时多买的币，对照用；" + depthNote() + "）");
         f.add("- " + sStats.line() + "（只买 1h 相对 BTC 明显走强的币，与 V2 同期对比，对照用）");
         vLines.forEach(l -> f.add("- " + l[1]));
         f.add("- " + v1Sample(v1Stats.line()));

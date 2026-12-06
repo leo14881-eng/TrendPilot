@@ -29,6 +29,8 @@ server:
   shutdown: graceful   # 自动更新停机时等正在处理的请求结束
 
 trendpilot:
+  depth-variant:
+    retired: true           # V2D15 停用（用户 2026-12-06 回复"停"）：不再开新仓，持仓按原规则卖完，记录保留；结论：深度门槛维持 3 万
   variants:
     depth-min-usdt: 15000   # 深度门槛对照账本 V2D15 用的放宽深度（只做影子对比，不影响 V2）
     strong-trade-usdt: 2000 # V5 每笔金额（U），只作用于 V5；V2 / V2D15 / V1 仍用 capital.trade-size（用户 2026-10-23 要求）
