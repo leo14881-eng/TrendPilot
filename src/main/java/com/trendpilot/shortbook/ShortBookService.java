@@ -60,6 +60,8 @@ public class ShortBookService {
     /** 到计划平仓日后资金费仍取不全，最多再等 2 天，之后按已计入的资金费平仓并注明。 */
     static final Duration FUNDING_GRACE = Duration.ofDays(2);
     static final int RANDOM_TRIES = 5;
+    /** 随机基准最多补到开仓日后第几天。 */
+    static final int BASELINE_CATCHUP_DAYS = 3;
 
     public record Outcome(List<String> actions, List<String> problems, boolean instrumentsOk, boolean emissionsOk) {
     }
@@ -393,12 +395,14 @@ public class ShortBookService {
         if (allOk) store.sourceTried(SRC_N3_SCAN, today, true, now, null);
     }
 
-    /** 今天开的主账本仓位还没有随机基准的，补开（失败下一轮再试）。 */
+    /** 最近几天开的主账本仓位还没有随机基准的，补开（失败下一轮再试）。 */
     private void fillMissingBaselines(LocalDate today, Instant now, List<String> actions, List<String> problems) {
         for (String main : List.of(ShortBookRules.U1, ShortBookRules.N3)) {
             String rbook = ShortBookRules.RANDOM_OF.get(main);
             for (Pos p : store.positions(main)) {
-                if (!p.entryDay().equals(today.minusDays(1)) || store.exists(rbook, "R:" + p.id())) continue;
+                // 开仓日后 BASELINE_CATCHUP_DAYS 天内都可以补（那天服务没跑或取不到价格，之后补上，不让基准永久缺一笔）
+                if (!p.entryDay().isBefore(today) || p.entryDay().isBefore(today.minusDays(BASELINE_CATCHUP_DAYS))
+                        || store.exists(rbook, "R:" + p.id())) continue;
                 try {
                     openBaseline(rbook, p, today, now, actions);
                 } catch (RuntimeException e) {

@@ -70,7 +70,7 @@ public class V1Tracker {
         this.book = book;
         this.markets = markets;
         this.signals = signals;
-        this.exitPolicy = exitPolicy;
+        this.exitPolicy = exitPolicy.copy(); // 独立计数，不和 V2 共用状态
         this.params = params;
     }
 

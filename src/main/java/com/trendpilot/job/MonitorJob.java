@@ -231,6 +231,16 @@ public class MonitorJob {
         return null;
     }
 
+    /** 只取 WebSocket 60 秒内的最优买价（不发网络请求，可以在组合锁内用）；没有返回 null。 */
+    private Double streamBid(Position p) {
+        try {
+            StreamHub.Quote q = hub.quote(p.venue(), p.symbol(), 60);
+            return q != null && q.bid() > 0 ? q.bid() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** 异常的根本原因，一行内说清（例如 HTTP 429、超时）。 */
     static String cause(Throwable ex) {
         Throwable t = ex;
@@ -355,10 +365,11 @@ public class MonitorJob {
         lock.run(() -> {
             for (Position current : book.positions()) {
                 if (only != null && !only.contains(current.symbol())) continue;
-                java.math.BigDecimal hint = peakHints.get(current.symbol());
-                Position pos = hint != null && current.protectArmed() && hint.compareTo(current.peakNet()) > 0
-                        ? current.withProtection(true, current.protectFloor(), hint) : current;
-                Observed o = observed.get(pos.symbol());
+                Observed o = observed.get(current.symbol());
+                // FastWatch 的最高净利按最优买价算，换算成全数量盘口口径再用；没有盘口（降级判断）时不用
+                java.math.BigDecimal hint = o == null ? null
+                        : exitPolicy.depthPeakHint(current, peakHints.get(current.symbol()), o.book());
+                Position pos = com.trendpilot.variant.VariantRules.withPeakHint(current, hint);
                 if (o == null) {
                     Double bid = degraded.get(pos.symbol());
                     if (bid != null) {
@@ -372,7 +383,7 @@ public class MonitorJob {
                 }
                 // 盘口是锁外抓的；等锁太久（被别的任务占着）这份盘口已经旧了，不用它做卖出判断
                 if (System.nanoTime() - o.fetchedNanos() > MAX_BOOK_AGE.toNanos()) {
-                    Double bid = fallbackBid(pos);
+                    Double bid = streamBid(pos); // 锁内只用 WebSocket 报价，不发 REST 请求，免得拖住 Discovery 和 FastWatch
                     log.warn("Monitor {} 盘口已超过 {} 秒，{}", pos.symbol(), MAX_BOOK_AGE.toSeconds(),
                             bid == null ? "本轮不判断" : "改用最优买价做利润保护判断");
                     if (bid != null) applyDegraded(gen, now, pos, exitPolicy.evaluateDegraded(pos, bid, Instant.now()), exits);

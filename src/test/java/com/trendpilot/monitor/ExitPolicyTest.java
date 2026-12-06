@@ -214,4 +214,29 @@ class ExitPolicyTest {
         assertThat(d.sell()).isFalse();
         assertThat(d.updated()).isEqualTo(p);
     }
+
+    @Test
+    void fastWatchPeakHintIsConvertedToFullDepthBasis() {
+        // 买一只有 2 个，剩下 8 个要吃到 100：按最优买价算的净利比按全数量盘口算的多 (1010 − 1002) × 0.999 ≈ 7.99 U
+        OrderBook thin = new OrderBook("ABCUSDT",
+                List.of(new OrderBook.Level(new BigDecimal("101"), new BigDecimal("2")),
+                        new OrderBook.Level(new BigDecimal("100"), new BigDecimal("100"))),
+                List.of(new OrderBook.Level(new BigDecimal("101.1"), new BigDecimal("100"))), now);
+        BigDecimal adjusted = policy.depthPeakHint(bought(), new BigDecimal("30"), thin);
+        assertThat(adjusted.doubleValue()).isCloseTo(30 - 7.992, org.assertj.core.data.Offset.offset(1e-6));
+        assertThat(policy.depthPeakHint(bought(), null, thin)).isNull();
+        assertThat(policy.depthPeakHint(bought(), new BigDecimal("30"), null)).isNull();
+    }
+
+    @Test
+    void copiesKeepSeparateLiquidityStrikes() {
+        ExitPolicy other = policy.copy();
+        OrderBook wide = TestData.book("ABCUSDT", 100, 500, 1000, now); // 价差过大：流动性异常
+        // 第一本账记第一次异常
+        ExitDecision a1 = policy.evaluate(bought(), trading, wide, neutral);
+        assertThat(a1.notes()).contains("LIQUIDITY_STRIKE_1");
+        // 另一本账同一个持仓键：自己从第一次算起，不受影响
+        ExitDecision b1 = other.evaluate(bought(), trading, wide, neutral);
+        assertThat(b1.notes()).contains("LIQUIDITY_STRIKE_1");
+    }
 }

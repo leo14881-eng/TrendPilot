@@ -49,6 +49,14 @@ public class ExitPolicy {
         this.params = params;
     }
 
+    /**
+     * 同样规则、各自独立计数的副本。流动性异常和"不在交易"的计数按持仓键记在实例里，
+     * 不同账本同一轮买入同一个币时键会相同，共用一个实例会互相清掉或抢先确认，所以每本账用自己的副本。
+     */
+    public ExitPolicy copy() {
+        return new ExitPolicy(params);
+    }
+
     public ExitDecision evaluate(Position pos, SymbolInfo info, OrderBook book, EarlySignal signal) {
         return evaluate(pos, info, book, signal, true);
     }
@@ -179,6 +187,20 @@ public class ExitPolicy {
             }
         }
         return new ExitDecision(pos.symbol(), false, "HOLD", p, notes, net, rawRet, fill);
+    }
+
+    /**
+     * FastWatch 给的最高净利是按最优买价算的（不含吃深度的滑点），而这里的净利按全数量盘口算。
+     * 两种口径混用会让底线偏高、利润保护提前卖。用本轮这份盘口算出两种口径的差，把提示换算成全数量盘口口径；
+     * 盘口不可用时不用提示（返回 null）。
+     */
+    public BigDecimal depthPeakHint(Position pos, BigDecimal hint, OrderBook book) {
+        if (hint == null || book == null || !book.sane()) return null;
+        Fill fill = ExecutionSimulator.sell(book, pos.qty(), params.feeRate());
+        if (!fill.complete()) return null;
+        BigDecimal bidProceeds = book.bestBid().multiply(pos.qty(), MC).multiply(BigDecimal.valueOf(1 - params.feeRate()), MC);
+        BigDecimal gap = bidProceeds.subtract(fill.netProceeds()).max(BigDecimal.ZERO);
+        return hint.subtract(gap);
     }
 
     public static BigDecimal protectionFloor(BigDecimal principal, BigDecimal peak, BigDecimal current,
