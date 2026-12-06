@@ -68,6 +68,7 @@ public final class CandidateStudy {
             if (sim.containsKey("max-ret4h-pct")) b.chaseCap(Double.parseDouble(sim.get("max-ret4h-pct")));
             if (sim.containsKey("wick")) b.wick(Double.parseDouble(sim.get("wick")));
             if (sim.containsKey("enforce-max-open")) b.enforceMaxOpen(Boolean.parseBoolean(sim.get("enforce-max-open")) || sim.get("enforce-max-open").equals("1"));
+            if (sim.containsKey("market-gate")) b.marketGate(sim.get("market-gate"));
             if (sim.containsKey("stale-hours")) b.staleExit(Integer.parseInt(sim.get("stale-hours")), false, 0);
             if (sim.containsKey("runner-regimes")) {
                 b.runnerRegimes(java.util.Arrays.stream(sim.get("runner-regimes").split("\\+")).map(Integer::valueOf)
@@ -262,6 +263,22 @@ public final class CandidateStudy {
         return c;
     }
 
+    /**
+     * Market-wide switch (research 2026-12-06, registered before results): no new long while the market is weak.
+     * Gates: BTC daily close above SMA50; pool share above own SMA50 >= 40% (the alt-season reminder's exit line);
+     * both; either. Applied to V2 (EARLY review) and V6 (24h top 3, max 17). 8 candidates + V6 base. Backtest only (sim.*).
+     */
+    static List<Candidate> gate() {
+        String v6 = "momentum-top=3,momentum-hours=24,max-open=17";
+        String[][] gates = {{"G1_BTC在50日线上", "btc-sma50"}, {"G2_宽度≥40%", "breadth50:40"},
+                {"G3_两者都满足", "btc-sma50&breadth50:40"}, {"G4_任一满足", "btc-sma50|breadth50:40"}};
+        List<Candidate> c = new ArrayList<>();
+        for (String[] g : gates) c.add(parse("V2_" + g[0], "gate", "sim.market-gate=" + g[1]));
+        c.add(parse("V6基准", "gate", v6));
+        for (String[] g : gates) c.add(parse("V6_" + g[0], "gate", v6 + ",sim.market-gate=" + g[1] + ",sim.base=V6基准"));
+        return c;
+    }
+
     /** 每周自动回测的小格子（H1/H2/H4 的代表档、两条退出规则 + rel1h 与每笔金额邻域），共 13 组。 */
     static List<Candidate> weeklyGrid() {
         List<Candidate> c = new ArrayList<>();
@@ -330,6 +347,11 @@ public final class CandidateStudy {
             if (args[a].equals("chase")) {
                 cands.addAll(chase());
                 gridName = "chase";
+                continue;
+            }
+            if (args[a].equals("gate")) {
+                cands.addAll(gate());
+                gridName = "gate";
                 continue;
             }
             if (args[a].equals("h124")) {

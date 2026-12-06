@@ -150,6 +150,11 @@ public final class B0Sim extends Sim {
         return this;
     }
 
+    /** Market-wide switch (research 2026-12-06): no new position while {@link MarketGate} spec is false at the review bar. */
+    B0Sim marketGate(String spec) {
+        return buyGate(new MarketGate(data).gate(spec));
+    }
+
     /**
      * 极端追高上限（周复盘 2026-11-01 优化 O1，只在回测里）：买入时最近 4h 涨幅（已收盘 15m 收盘价，close[q] / close[q-16] − 1）
      * ≥ 这个百分比就不开新仓；随机对照挑币时也套同一个上限。缺数据 = 不开。NaN = 不用。
