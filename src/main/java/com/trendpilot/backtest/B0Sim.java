@@ -150,6 +150,12 @@ public final class B0Sim extends Sim {
         return this;
     }
 
+    /** BTC perp short hedge per trade (research 2026-12-06); side cost in percent of notional. */
+    B0Sim btcHedge(double sideCostPct) {
+        this.hedgeSideCostPct = sideCostPct;
+        return this;
+    }
+
     /** Market-wide switch (research 2026-12-06): no new position while {@link MarketGate} spec is false at the review bar. */
     B0Sim marketGate(String spec) {
         return buyGate(new MarketGate(data).gate(spec));

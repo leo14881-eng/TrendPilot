@@ -69,6 +69,7 @@ public final class CandidateStudy {
             if (sim.containsKey("wick")) b.wick(Double.parseDouble(sim.get("wick")));
             if (sim.containsKey("enforce-max-open")) b.enforceMaxOpen(Boolean.parseBoolean(sim.get("enforce-max-open")) || sim.get("enforce-max-open").equals("1"));
             if (sim.containsKey("market-gate")) b.marketGate(sim.get("market-gate"));
+            if (sim.containsKey("btc-hedge")) b.btcHedge(Double.parseDouble(sim.get("btc-hedge")));
             if (sim.containsKey("stale-hours")) b.staleExit(Integer.parseInt(sim.get("stale-hours")), false, 0);
             if (sim.containsKey("runner-regimes")) {
                 b.runnerRegimes(java.util.Arrays.stream(sim.get("runner-regimes").split("\\+")).map(Integer::valueOf)
@@ -279,6 +280,25 @@ public final class CandidateStudy {
         return c;
     }
 
+    /**
+     * BTC hedge (research 2026-12-06, registered before results): each long is paired with a same-notional BTC perp short
+     * over its holding period (0.065% per side = Bybit taker 0.055% + 0.01% slippage; funding charged 0.01%/8h).
+     * Question: is the edge relative to BTC (beta-neutral) or only market beta? Backtest only (sim.*).
+     */
+    static List<Candidate> hedge() {
+        String v6 = "momentum-top=3,momentum-hours=24,max-open=17";
+        String r75 = "min-buy-rel1h=7.5";
+        String h = ",sim.btc-hedge=0.065";
+        List<Candidate> c = new ArrayList<>();
+        c.add(parse("V2_对冲BTC", "hedge", "sim.btc-hedge=0.065"));
+        c.add(parse("V6基准", "hedge", v6));
+        c.add(parse("V6_对冲BTC", "hedge", v6 + h + ",sim.base=V6基准"));
+        c.add(parse("R75基准", "hedge", r75));
+        c.add(parse("R75_对冲BTC", "hedge", r75 + h + ",sim.base=R75基准"));
+        c.add(parse("V6_对冲BTC_成本0.155", "hedge", v6 + ",sim.btc-hedge=0.155,sim.base=V6基准"));
+        return c;
+    }
+
     /** 每周自动回测的小格子（H1/H2/H4 的代表档、两条退出规则 + rel1h 与每笔金额邻域），共 13 组。 */
     static List<Candidate> weeklyGrid() {
         List<Candidate> c = new ArrayList<>();
@@ -347,6 +367,11 @@ public final class CandidateStudy {
             if (args[a].equals("chase")) {
                 cands.addAll(chase());
                 gridName = "chase";
+                continue;
+            }
+            if (args[a].equals("hedge")) {
+                cands.addAll(hedge());
+                gridName = "hedge";
                 continue;
             }
             if (args[a].equals("gate")) {
