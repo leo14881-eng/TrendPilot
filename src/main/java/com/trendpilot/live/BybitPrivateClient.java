@@ -24,6 +24,10 @@ public class BybitPrivateClient implements ExchangeAccount {
     static final String EXECUTIONS = "/v5/execution/list";
     static final String KEY_INFO = "/v5/user/query-api";
     static final String ORDER_CREATE = "/v5/order/create";
+    static final String ORDER_HISTORY = "/v5/order/history";
+    /** 不会再有成交的订单状态（Bybit v5 orderStatus）。 */
+    static final java.util.Set<String> FINAL_STATUS = java.util.Set.of("Filled", "PartiallyFilledCanceled", "Cancelled", "Rejected",
+            "Deactivated");
 
     private final LiveProperties props;
     private final RestClient http;
@@ -96,6 +100,55 @@ public class BybitPrivateClient implements ExchangeAccount {
         body.put("orderLinkId", orderLinkId(o.signalId()));
         String text = body.toString();
         return new BybitOrderRequest(ORDER_CREATE, text, headers(text));
+    }
+
+    /**
+     * 下单接口的返回：retCode = 0 才算交易所收下了这笔单，否则抛异常（调用方记为发送失败，不计入持仓）。
+     */
+    public void ensureAccepted(String responseBody) {
+        JsonNode root;
+        try {
+            root = json.readTree(responseBody == null ? "" : responseBody);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new UnknownOrderStateException("下单返回无法解析", e);
+        }
+        if (root == null || !root.has("retCode")) throw new UnknownOrderStateException("下单返回没有 retCode", null);
+        if (root.path("retCode").asInt(-1) != 0) {
+            throw new IllegalStateException("Bybit 拒绝下单 retCode=" + root.path("retCode").asText() + " " + root.path("retMsg").asText());
+        }
+    }
+
+    /** 交易所是否收到了单说不清（返回无法解析）：按"已发出、结果未确认"处理，不能当成没下。 */
+    public static class UnknownOrderStateException extends RuntimeException {
+        public UnknownOrderStateException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /** 一笔单的最终成交（数量、成交额、各币种手续费）。 */
+    public record OrderFill(String status, BigDecimal qty, BigDecimal usdt, Map<String, BigDecimal> fees) {
+    }
+
+    /**
+     * 按 orderLinkId 查订单的最终成交（只读）。
+     *
+     * @return 交易所查不到这笔单时返回 null；订单还没到最终状态时 status 不在 {@link #FINAL_STATUS} 里
+     */
+    public OrderFill orderFill(String signalId) {
+        JsonNode r = signedGet(ORDER_HISTORY, "category=spot&orderLinkId=" + orderLinkId(signalId));
+        JsonNode list = r.path("list");
+        if (!list.isArray() || list.isEmpty()) return null;
+        JsonNode o = list.get(0);
+        Map<String, BigDecimal> fees = new LinkedHashMap<>();
+        JsonNode detail = o.path("cumFeeDetail");
+        if (detail.isObject()) {
+            detail.fields().forEachRemaining(e -> {
+                BigDecimal v = new BigDecimal(e.getValue().asText("0"));
+                if (v.signum() != 0) fees.put(e.getKey(), v);
+            });
+        }
+        return new OrderFill(o.path("orderStatus").asText(""), new BigDecimal(o.path("cumExecQty").asText("0")),
+                new BigDecimal(o.path("cumExecValue").asText("0")), fees);
     }
 
     /** Bybit orderLinkId 最长 36 个字符，只保留字母数字和 - _。 */

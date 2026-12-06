@@ -98,9 +98,13 @@ public class VariantTracker {
         return v.overrides().runnerActive(pos.protectArmed(), pos.peakNet().doubleValue(), pos.costBasis().doubleValue());
     }
 
+    /** 每个变体自己的 ExitPolicy（独立的流动性异常 / 不在交易计数，不和 V2 或其他变体共用）。 */
+    private final Map<String, ExitPolicy> basePolicies = new java.util.concurrent.ConcurrentHashMap<>();
+
     private ExitPolicy exitPolicyFor(VariantRegistry.Variant v, Position pos) {
-        if (!runnerOn(v, pos)) return exitPolicy;
-        return runnerPolicies.computeIfAbsent(v.overrides().inline(), k -> new ExitPolicy(VariantRules.runnerParams(params, v.overrides())));
+        if (!runnerOn(v, pos)) return basePolicies.computeIfAbsent(v.name(), k -> exitPolicy.copy());
+        return runnerPolicies.computeIfAbsent(v.name() + "|" + v.overrides().inline(),
+                k -> new ExitPolicy(VariantRules.runnerParams(params, v.overrides())));
     }
 
     /** 每个变体上线以来的权益峰值（已实现 + 未实现，U）；第一次用时从 equity_curve 读一次。 */
@@ -565,9 +569,10 @@ public class VariantTracker {
         List<String> exits = new ArrayList<>();
         Ledger book = v.book();
         for (Position current : book.positions()) {
-            Position pos = VariantRules.withPeakHint(current, peakHints.get(current.symbol()));
-            Inputs in = inputs.get(pos.symbol());
+            Inputs in = inputs.get(current.symbol());
             if (in == null) continue;
+            Position pos = VariantRules.withPeakHint(current,
+                    exitPolicy.depthPeakHint(current, peakHints.get(current.symbol()), in.book()));
             try {
                 EarlySignal sig = (in.bars() == null || in.btc() == null) ? null : signals.compute(in.bars(), in.btc());
                 long hour = sig == null ? -1 : in.bars().hourly().getLast().openTime();

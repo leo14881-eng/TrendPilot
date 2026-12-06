@@ -24,9 +24,13 @@ public class LiveMonitor {
     private final DrawdownBrake brake;
     private final BalanceReconciler reconciler;
     private final LiveStore store;
+    private final KillSwitch killSwitch;
+    private final LiveOrderService orders;
 
     public LiveMonitor(LiveProperties props, LiveAccounts accounts, LivePrices prices, DrawdownBrake brake,
-                       BalanceReconciler reconciler, LiveStore store) {
+                       BalanceReconciler reconciler, LiveStore store, KillSwitch killSwitch, LiveOrderService orders) {
+        this.killSwitch = killSwitch;
+        this.orders = orders;
         this.props = props;
         this.accounts = accounts;
         this.prices = prices;
@@ -38,7 +42,13 @@ public class LiveMonitor {
     @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     public void every5Minutes() {
         if (!props.enabled()) return;
-        checkEquity(Instant.now());
+        Instant now = Instant.now();
+        try {
+            orders.resolvePendingFills(now);
+        } catch (RuntimeException e) {
+            log.warn("补查真钱单成交失败：{}", e.toString());
+        }
+        checkEquity(now);
     }
 
     @Scheduled(cron = "0 5 8 * * *", zone = "${trendpilot.zone}")
@@ -52,7 +62,10 @@ public class LiveMonitor {
         try {
             BigDecimal eq = LiveValuation.equity(accounts.account().balances(), prices.last());
             Instant ok = BalanceReconciler.lastOk(store);
-            if (ok == null || Duration.between(ok, now).compareTo(Duration.ofHours(24)) > 0) reconciler.reconcile(now);
+            // 24 小时内没核对通过就补一次；已经停机（kill switch 打开）时不每 5 分钟重跑，每天 08:05 照常核对
+            if ((ok == null || Duration.between(ok, now).compareTo(Duration.ofHours(24)) > 0) && !killSwitch.engaged()) {
+                reconciler.reconcile(now);
+            }
             if (eq == null) {
                 log.warn("真钱账户净值取不到（有余额的币种缺价格），本次不更新");
                 return null;

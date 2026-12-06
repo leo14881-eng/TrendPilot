@@ -128,6 +128,8 @@ public class KillSwitch {
         store.put(KEY, "OFF", now);
         store.remove(RESUME_KEY);
         store.remove(BalanceReconciler.BASELINE_KEY); // 用户确认过当前余额：下次核对按当时余额重新建立记账基准
+        store.remove(BalanceReconciler.BASELINE_ORDER_KEY);
+        store.remove(DrawdownBrake.KEY);              // 净值高点从恢复时的净值重新算，否则回撤停机后一恢复就会再停
         store.event(now, "KILL_OFF", "确认码 " + code);
         return true;
     }
