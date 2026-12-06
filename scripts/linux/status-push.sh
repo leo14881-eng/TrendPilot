@@ -132,6 +132,7 @@ summary() {
     echo "- BTC 短线计划（日期 开盘 不开新一轮 金额倍数）：$plan；第 1 档挂单价：$level0"
     echo "- BTC 短线持仓数量（BTC）：$(num "$(q "SELECT qty FROM btc_daily_state WHERE id = 1;")")，成本 U：$(num "$(q "SELECT ROUND(cost,2) FROM btc_daily_state WHERE id = 1;")")，未实现 U：$(num "$(q "SELECT ROUND(s.qty * (SELECT close FROM kline_15m WHERE venue='BINANCE' AND symbol='BTCUSDT' ORDER BY open_time DESC LIMIT 1) - s.cost, 2) FROM btc_daily_state s WHERE s.id = 1;")")，累计已实现 U：$(num "$(q "SELECT ROUND(realized,2) FROM btc_daily_state WHERE id = 1;")")，今天（越南时间）成交笔数：$(num "$(q "SELECT COUNT(*) FROM btc_daily_trade WHERE voided = 0 AND created_at >= '$day_start';")")"
     echo "- 今天（UTC 日）BTCUSDT 最低 / 最高：$(q "SELECT MIN(low), MAX(high) FROM kline_15m WHERE venue='BINANCE' AND symbol='BTCUSDT' AND open_time >= $utc_start_ms;")"
+    echo "- 稳定币参考偏离（交易对 偏离% 状态 价差bps 24h成交额U，时间 UTC；状态 OK 才参与判断，USDCUSDT 必需，FDUSDUSDT 不可信时只记录）：$(q "SELECT IFNULL((SELECT value FROM app_state WHERE key = 'stable:refs'), '-') || ' @ ' || IFNULL((SELECT value FROM app_state WHERE key = 'stable:at'), '-');" | tr -cd 'A-Za-z0-9_ .,%=:@+-' | head -c 400)"
     echo "- 最近一轮扫描（时间 数据状态 批准 实际买入）：$(q "SELECT j.started_at, j.data_status,
         (SELECT COUNT(*) FROM decision_log d WHERE d.generation = j.generation AND d.decision = 'BUY'),
         (SELECT COUNT(*) FROM decision_log d WHERE d.generation = j.generation AND d.funded = 1)

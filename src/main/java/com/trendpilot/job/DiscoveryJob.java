@@ -65,7 +65,6 @@ public class DiscoveryJob {
     /** 盘口覆盖范围：审核看 ±2% 深度，多取 0.5% 余量。 */
     public static final double DEPTH_SPAN_PCT = 2.5;
     /** 稳定币证据：这些交易对相对 1 美元的偏离。 */
-    static final Set<String> STABLE_REFERENCES = Set.of("USDCUSDT", "FDUSDUSDT");
 
     private static final Logger log = LoggerFactory.getLogger(DiscoveryJob.class);
 
@@ -505,8 +504,19 @@ public class DiscoveryJob {
         } catch (RuntimeException e) {
             log.warn("流动性证据获取失败：{}", e.getMessage());
         }
-        double stable = main.tickers().stream().filter(t -> STABLE_REFERENCES.contains(t.symbol()) && t.lastPrice() > 0)
-                .mapToDouble(t -> Math.abs(t.lastPrice() - 1) * 100).max().orElse(Double.NaN);
+        double stable = Double.NaN;
+        try {
+            Map<String, Ticker24h> byName = main.tickers().stream()
+                    .filter(t -> com.trendpilot.risk.StableReferences.SYMBOLS.contains(t.symbol()))
+                    .collect(Collectors.toMap(Ticker24h::symbol, t -> t, (a, b) -> a));
+            com.trendpilot.risk.StableReferences.Result sr = com.trendpilot.risk.StableReferences.evaluate(quotes, byName);
+            stable = sr.deviationPct();
+            // 每轮记录各参考对的偏离和来源，状态摘要显示
+            state.put("stable:refs", sr.summary());
+            state.put("stable:at", now.toString());
+        } catch (RuntimeException e) {
+            log.warn("稳定币证据获取失败：{}", e.getMessage());
+        }
         // 每个交易所分别算，取最差的那个：任何一个交易所的山寨崩了就熔断（熔断对所有交易所生效）
         double median1h = Double.NaN;
         String worst = "";

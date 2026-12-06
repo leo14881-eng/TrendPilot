@@ -88,6 +88,7 @@ class ScriptsTest {
         // "今天" = 越南时间 0 点起（与 V2 日报同一日界），换算成 UTC 再和库里的 UTC 时间比较；不依赖服务器时区
         assertThat(sh).contains("day_start=$(date -u -d \"$(TZ=Asia/Ho_Chi_Minh date +%F) 00:00 +07:00\" +%Y-%m-%dT%H:%M:%S)");
         assertThat(sh).contains("今天（越南时间）开仓").contains("今天（越南时间）成交笔数");
+        assertThat(sh).contains("稳定币参考偏离").contains("key = 'stable:refs'").contains("key = 'stable:at'");
     }
 
     @Test

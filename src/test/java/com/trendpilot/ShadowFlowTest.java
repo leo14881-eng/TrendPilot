@@ -119,6 +119,11 @@ class ShadowFlowTest {
             market.put(s, 2.0, TestData.flatQuarters(t0, 10), null);
         }
         assertThat(discovery.runOnce(t0).entries()).containsExactly("BUY:ABCUSDT");
+        // 每轮记录稳定币参考偏离和来源（状态摘要显示）
+        assertThat(jdbc.sql("SELECT value FROM app_state WHERE key = 'stable:refs'").query(String.class).single())
+                .contains("USDCUSDT 0.000% OK").contains("FDUSDUSDT - NO_QUOTE");
+        assertThat(jdbc.sql("SELECT value FROM app_state WHERE key = 'stable:at'").query(String.class).single())
+                .isEqualTo(t0.toString());
         double price = jdbc.sql("SELECT price FROM signal_log WHERE symbol = 'ABCUSDT'").query(Double.class).single();
 
         // 信号之后 1 小时的 15m K 线（WebSocket 写入缓存的那种）
