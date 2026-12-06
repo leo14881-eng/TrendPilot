@@ -64,6 +64,13 @@ trendpilot:
       #       安全第一，降低单笔亏损。Bybit 数据回测见 evidence
       - { name: V6BS6, base: V2, trade-usdt: 1000, overrides: { momentum-top: 3, momentum-hours: 24, max-open: 17, momentum-venue: BYBIT, stop-fixed-pct: 6 },
           backtest-passed: false, evidence: "docs/策略对比记录/2026-11-05-V6BS6-Bybit止损6.md" }
+      # V8 = V2 审核 + 新开仓 1h 相对 BTC ≥ 7.5%（比 V5 的 5.855 更严），每笔 1,000U，退出同 V2（Binance 池）。2026-12-06 上线影子：
+      #      补上 11 月数据的 4 年回测 +48,854 U / 回撤 4,021 U，验证期（2025-08-06 起）+22,932 U / 回撤 1,841 U，
+      #      2026-10-01 ～ 12-05 +2,022 U（同期 V2 −4,277、V6 −2,009）；上影线 75% 下 +6,158 U，对 V2 每笔 +2.67 ±2.16 U（显著），
+      #      但自身每笔区间含 0、"暴跌"行情差 1,417 U → PROMISING，backtest-passed: false，不会自动转正。
+      #      证据 docs/策略对比记录/2026-12-06-BTC对冲与V8.md
+      - { name: V8, base: V2, trade-usdt: 1000, overrides: { min-buy-rel1h: 7.5 },
+          backtest-passed: false, evidence: "docs/策略对比记录/2026-12-06-BTC对冲与V8.md" }
   # 自动优化：变体满 30 天按同期表现自动转正 / 停开新仓，每周读取回测候选（见 com.trendpilot.variant.AutoPromoter）
   optimize:
     auto-promote: true              # 已批准自动转正：只对影子账本 V2 生效（用户 2026-10-26 授权）
@@ -88,6 +95,7 @@ trendpilot:
       "[V6]": { execution-reconciled: false }
       "[V6B]": { execution-reconciled: false }
       "[V6BS6]": { execution-reconciled: false }
+      "[V8]": { execution-reconciled: false }
   zone: Asia/Ho_Chi_Minh
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
