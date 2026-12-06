@@ -66,7 +66,7 @@ public class DepthVariantTracker {
         this.book = book;
         this.markets = markets;
         this.signals = signals;
-        this.exitPolicy = exitPolicy;
+        this.exitPolicy = exitPolicy.copy(); // 独立计数，不和 V2 共用状态
         this.minDepthUsdt = minDepthUsdt;
     }
 
@@ -178,9 +178,10 @@ public class DepthVariantTracker {
     public List<String> manage(String gen, Instant now, Map<String, Inputs> inputs, Map<String, java.math.BigDecimal> peakHints) {
         List<String> exits = new ArrayList<>();
         for (Position current : book.positions()) {
-            Position pos = com.trendpilot.variant.VariantRules.withPeakHint(current, peakHints.get(current.symbol()));
-            Inputs in = inputs.get(pos.symbol());
+            Inputs in = inputs.get(current.symbol());
             if (in == null) continue;
+            Position pos = com.trendpilot.variant.VariantRules.withPeakHint(current,
+                    exitPolicy.depthPeakHint(current, peakHints.get(current.symbol()), in.book()));
             try {
                 EarlySignal sig = (in.bars() == null || in.btc() == null) ? null : signals.compute(in.bars(), in.btc());
                 long hour = sig == null ? -1 : in.bars().hourly().getLast().openTime();

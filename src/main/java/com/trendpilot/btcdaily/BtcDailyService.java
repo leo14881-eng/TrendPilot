@@ -294,6 +294,20 @@ public class BtcDailyService {
         return best;
     }
 
+    /** 从 from 起分页取已收盘 K 线（每页 1000 根），到 t 为止。 */
+    private static List<Kline> paged(VenueMarket m, String sym, String interval, long stepMs, long from, long t) {
+        List<Kline> out = new ArrayList<>();
+        while (from < t) {
+            List<Kline> page = m.source().klines(sym, interval, from, 1000);
+            if (page.isEmpty()) break;
+            page.stream().filter(k -> k.closeTime() < t).forEach(out::add);
+            long next = page.getLast().openTime() + stepMs;
+            if (next <= from || page.size() < 1000) break;
+            from = next;
+        }
+        return out;
+    }
+
     /** 计划日之前最近 72 根已收盘 1h K 线（每天生成计划时 1 次请求）。 */
     private List<Kline> hourlyBefore(long start) {
         VenueMarket m = markets.get(Venue.BINANCE);
@@ -324,18 +338,10 @@ public class BtcDailyService {
         long t = now.toEpochMilli();
         List<Kline> daily = m.source().klines(sym, "1d", null, Math.min(1000, props.backtestDays() + DAILY_LIMIT))
                 .stream().filter(k -> k.closeTime() < t).toList();
-        List<Kline> hourly = new ArrayList<>();
         long rangeStart = BtcDailyRules.dayStart(BtcDailyRules.dayOf(t).minusDays(props.backtestDays()));
-        long from = rangeStart - 4 * 86_400_000L; // V3 计划要用之前的 1h K 线
-        while (from < t) {
-            List<Kline> page = m.source().klines(sym, "1h", from, 1000);
-            if (page.isEmpty()) break;
-            page.stream().filter(k -> k.closeTime() < t).forEach(hourly::add);
-            long next = page.getLast().openTime() + BarsLoader.HOUR_MS;
-            if (next <= from || page.size() < 1000) break;
-            from = next;
-        }
-        List<Kline> bars = hourly.stream().filter(k -> k.openTime() >= rangeStart).toList();
+        List<Kline> hourly = paged(m, sym, "1h", BarsLoader.HOUR_MS, rangeStart - 4 * 86_400_000L, t); // V3 计划要用之前的 1h K 线
+        // 逐根判断成交用 15m K 线，和实盘 tick() 同一粒度（同一根 K 线里先卖后买、本根新高只影响下一根，粒度不同结果就不同）
+        List<Kline> bars = paged(m, sym, "15m", BarsLoader.QUARTER_MS, rangeStart, t);
         LocalDate firstDay = BtcDailyRules.dayOf(rangeStart);
         context.loadHistory(firstDay.minusDays(2), now);
         // 现行 V2（固定止盈）、V3（按行情挂单 + 分批跟踪）、V3 + 三种被套保护，都加市场 / 宏观过滤

@@ -57,17 +57,21 @@ final class PublicRest {
 
     /** 排队：取得下一个发送时间点并等待到那一刻；处在限流暂停期且要等太久时直接失败。 */
     private void awaitSlot(String what) throws InterruptedException {
-        long wait;
-        synchronized (this) {
-            long now = System.currentTimeMillis();
-            long slot = Math.max(Math.max(now, nextSlotMs), pausedUntilMs);
-            if (slot - now > MAX_WAIT_MS) {
-                throw new MarketDataException(name + " " + pauseLabel + "，" + (slot - now) / 1000 + " 秒后恢复：" + what);
+        while (true) {
+            long wait;
+            synchronized (this) {
+                long now = System.currentTimeMillis();
+                long slot = Math.max(Math.max(now, nextSlotMs), pausedUntilMs);
+                if (slot - now > MAX_WAIT_MS) {
+                    throw new MarketDataException(name + " " + pauseLabel + "，" + (slot - now) / 1000 + " 秒后恢复：" + what);
+                }
+                nextSlotMs = slot + minGapMs;
+                wait = slot - now;
             }
-            nextSlotMs = slot + minGapMs;
-            wait = slot - now;
+            if (wait > 0) Thread.sleep(wait);
+            // 排队期间别的请求遇到 429 / 封禁、设了新的暂停：醒来后重新排队，不在暂停期里照发
+            if (pausedUntilMs <= System.currentTimeMillis()) return;
         }
-        if (wait > 0) Thread.sleep(wait);
     }
 
     private void pause(long ms) {
