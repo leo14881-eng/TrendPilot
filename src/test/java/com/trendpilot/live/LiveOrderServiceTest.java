@@ -18,7 +18,7 @@ import com.trendpilot.notify.Notifier;
 /** 下单入口：默认配置什么都不做；演练模式只记录；任何配置下都不会走到真实下单。 */
 class LiveOrderServiceTest {
 
-    record Fixture(LiveOrderService service, LiveStore store, KillSwitch kill, BybitOrderSender sender) {
+    record Fixture(LiveOrderService service, LiveStore store, KillSwitch kill, BybitOrderSender sender, LiveAccounts accounts) {
     }
 
     static Fixture fixture(LiveProperties p) {
@@ -31,7 +31,7 @@ class LiveOrderServiceTest {
         // 演练时的账户情况：净值新鲜、余额核对刚通过
         store.put(DrawdownBrake.KEY, "5000 5000 " + LiveStore.ts(NOW.minusSeconds(60)), NOW);
         store.put(BalanceReconciler.OK_KEY, LiveStore.ts(NOW.minusSeconds(60)), NOW);
-        return new Fixture(s, store, kill, sender);
+        return new Fixture(s, store, kill, sender, accounts);
     }
 
     @Test
@@ -110,5 +110,70 @@ class LiveOrderServiceTest {
         f.service().submit(buy("s1", "0.01", "90000"), NOW);
         assertThat(f.store().daily(NOW.minusSeconds(10)).usdt()).isEqualByComparingTo(new BigDecimal("900"));
         assertThat(f.store().daily(NOW.plusSeconds(10)).orders()).isZero();
+    }
+
+    /** 模拟"三道锁都放开"的真钱路径：发送器放行但不真发请求，查询走假的交易所接口。 */
+    static Fixture liveFixture(String createResponse, org.springframework.web.client.RestClient.Builder bybit) {
+        LiveProperties p = LiveTestSupport.props(true, false, "k", "s");
+        Fixture f = fixture(p);
+        org.mockito.Mockito.doReturn(true).when(f.sender()).allowed();
+        org.mockito.Mockito.doReturn(createResponse).when(f.sender()).send(any());
+        BybitPrivateClient client = new BybitPrivateClient(p, bybit.build(), new com.fasterxml.jackson.databind.ObjectMapper(), () -> 1L);
+        org.mockito.Mockito.when(f.accounts().bybit()).thenReturn(client);
+        return f;
+    }
+
+    @Test
+    void liveOrderRejectedByExchangeIsNotCountedAsAccepted() {
+        Fixture f = liveFixture("{\"retCode\":170131,\"retMsg\":\"Insufficient balance.\"}", RestClient.builder());
+        var r = f.service().submit(buy("s1", "0.01", "90000"), NOW);
+        assertThat(r.outcome()).isEqualTo(LiveOrderService.Outcome.SEND_FAILED);
+        assertThat(f.store().alreadyAccepted("s1")).isFalse();
+        assertThat(f.store().strategyExposure("BTC-DAILY", "LIVE")).isEqualByComparingTo("0");
+        assertThat(f.store().daily(NOW.minusSeconds(10)).orders()).isZero();
+    }
+
+    @Test
+    void liveOrderIsBookedByActualFillNotByPlan() {
+        RestClient.Builder b = RestClient.builder().baseUrl("https://api.bybit.com");
+        org.springframework.test.web.client.MockRestServiceServer server =
+                org.springframework.test.web.client.MockRestServiceServer.bindTo(b).build();
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+                        "https://api.bybit.com/v5/order/history?category=spot&orderLinkId=s1"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess("""
+                        {"retCode":0,"retMsg":"OK","result":{"list":[{"orderStatus":"PartiallyFilledCanceled",
+                          "cumExecQty":"0.004","cumExecValue":"360","cumFeeDetail":{"BTC":"0.000004"}}]}}""",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+        Fixture f = liveFixture("{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{}}", b);
+        var r = f.service().submit(buy("s1", "0.01", "90000"), NOW);
+        assertThat(r.outcome()).isEqualTo(LiveOrderService.Outcome.SENT);
+        assertThat(f.store().pendingFills()).isEmpty();
+        assertThat(f.store().strategyExposure("BTC-DAILY", "LIVE")).isEqualByComparingTo("360");
+        var net = f.store().netEffect("LIVE");
+        assertThat(net.get("USDT")).isEqualByComparingTo("-360");
+        assertThat(net.get("BTC")).isEqualByComparingTo("0.003996");
+        server.verify();
+    }
+
+    @Test
+    void unknownSendResultStaysPendingUntilTheExchangeConfirms() {
+        RestClient.Builder b = RestClient.builder().baseUrl("https://api.bybit.com");
+        org.springframework.test.web.client.MockRestServiceServer server =
+                org.springframework.test.web.client.MockRestServiceServer.bindTo(b).build();
+        server.expect(org.springframework.test.web.client.ExpectedCount.times(2),
+                        org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+                        "https://api.bybit.com/v5/order/history?category=spot&orderLinkId=s1"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        "{\"retCode\":0,\"retMsg\":\"OK\",\"result\":{\"list\":[]}}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+        Fixture f = liveFixture("<html>gateway timeout</html>", b);
+        var r = f.service().submit(buy("s1", "0.01", "90000"), NOW);
+        assertThat(r.outcome()).isEqualTo(LiveOrderService.Outcome.SENT);
+        assertThat(f.store().pendingFills()).hasSize(1);
+        f.service().resolvePendingFills(NOW.plusSeconds(60));       // 交易所还查不到：继续等
+        assertThat(f.store().pendingFills()).hasSize(1);
+        f.service().resolvePendingFills(NOW.plusSeconds(11 * 60));  // 10 分钟后仍查不到：按没成交
+        assertThat(f.store().pendingFills()).isEmpty();
+        assertThat(f.store().netEffect("LIVE").values()).allMatch(v -> v.signum() == 0);
     }
 }
