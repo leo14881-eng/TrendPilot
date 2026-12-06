@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import com.trendpilot.market.BookTicker;
 import com.trendpilot.market.Ticker24h;
 
+/** 判断口径不变（最新成交价最大偏离）；盘口质量只记录、不参与判断。 */
 class StableReferencesTest {
 
     private final Map<String, BookTicker> quotes = new HashMap<>();
@@ -21,73 +22,43 @@ class StableReferencesTest {
     }
 
     @Test
-    void healthyReferencesAreUsed() {
-        put("USDCUSDT", 0.9999, 1.0000, 1.0, 5e8);
+    void healthyReferences() {
+        put("USDCUSDT", 0.9999, 1.0000, 1.0001, 5e8);
         put("FDUSDUSDT", 0.9990, 0.9991, 0.999, 2e7);
         StableReferences.Result r = StableReferences.evaluate(quotes, tickers);
-        assertThat(r.deviationPct()).isBetween(0.08, 0.1);
-        assertThat(r.refs()).allMatch(StableReferences.Ref::usable);
-        assertThat(r.summary()).contains("USDCUSDT 0.005% OK").contains("FDUSDUSDT 0.095% OK");
+        assertThat(r.deviationPct()).isCloseTo(0.1, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(r.summary()).contains("USDCUSDT last=0.010% mid=0.005% OK").contains("FDUSDUSDT last=0.100% mid=0.095% OK");
     }
 
     @Test
-    void realUsdcDepegIsStillBlocked() {
+    void realUsdcDepegBlocks() {
         put("USDCUSDT", 0.9939, 0.9941, 0.994, 5e8); // 偏离 0.6%
         put("FDUSDUSDT", 0.9999, 1.0000, 1.0, 2e7);
+        assertThat(StableReferences.evaluate(quotes, tickers).deviationPct()).isGreaterThan(0.5);
+    }
+
+    @Test
+    void fdusdDepegLikeDecember6StillBlocksAndIsShown() {
+        put("USDCUSDT", 0.99915, 0.99920, 0.9992, 1.5e9);
+        put("FDUSDUSDT", 0.99440, 0.99450, 0.9944, 2.5e7);
         StableReferences.Result r = StableReferences.evaluate(quotes, tickers);
         assertThat(r.deviationPct()).isGreaterThan(0.5);
-        assertThat(blocked(r)).isTrue();
+        assertThat(r.summary()).contains("FDUSDUSDT last=0.560%").contains("OK spread_bps=1.0");
     }
 
     @Test
-    void usdcDepegWithWideSpreadStillBlocksAsMissingEvidence() {
-        put("USDCUSDT", 0.990, 0.996, 0.993, 5e8); // 价差约 60 bps
+    void qualityIsRecordedButDoesNotChangeTheDecision() {
+        put("USDCUSDT", 0.9999, 1.0000, 1.0, 5e8);
+        put("FDUSDUSDT", 0.9850, 0.9990, 0.993, 30_000); // 价差大、成交额小：仍按最新成交价判断（口径不变）
         StableReferences.Result r = StableReferences.evaluate(quotes, tickers);
-        assertThat(r.deviationPct()).isNaN();
-        assertThat(blocked(r)).isTrue();
+        assertThat(r.deviationPct()).isGreaterThan(0.5);
+        assertThat(r.refs().get(1).status()).isEqualTo("WIDE_SPREAD");
     }
 
     @Test
-    void illiquidOrStaleFdusdDoesNotRaiseFalseAlarm() {
-        put("USDCUSDT", 0.9999, 1.0000, 1.0, 5e8);
-        // 最新成交价很旧（0.98），盘口价差大
-        put("FDUSDUSDT", 0.9850, 0.9990, 0.98, 2e7);
-        StableReferences.Result wide = StableReferences.evaluate(quotes, tickers);
-        assertThat(wide.deviationPct()).isLessThan(0.01);
-        assertThat(wide.refs().get(1).status()).isEqualTo("WIDE_SPREAD");
-        assertThat(blocked(wide)).isFalse();
-
-        // 价差正常但成交额很小：也不参与判断
-        put("FDUSDUSDT", 0.9930, 0.9931, 0.993, 30_000);
-        StableReferences.Result thin = StableReferences.evaluate(quotes, tickers);
-        assertThat(thin.refs().get(1).status()).isEqualTo("THIN");
-        assertThat(blocked(thin)).isFalse();
-
-        // 交易对已下架（没有报价）
-        quotes.remove("FDUSDUSDT");
-        tickers.remove("FDUSDUSDT");
-        StableReferences.Result gone = StableReferences.evaluate(quotes, tickers);
-        assertThat(gone.refs().get(1).status()).isEqualTo("NO_QUOTE");
-        assertThat(blocked(gone)).isFalse();
-    }
-
-    @Test
-    void liquidFdusdDepegStillCounts() {
-        put("USDCUSDT", 0.9999, 1.0000, 1.0, 5e8);
-        put("FDUSDUSDT", 0.9930, 0.9931, 0.993, 2e7);
-        assertThat(blocked(StableReferences.evaluate(quotes, tickers))).isTrue();
-    }
-
-    @Test
-    void missingUsdcIsMissingEvidence() {
-        put("FDUSDUSDT", 0.9999, 1.0000, 1.0, 2e7);
+    void noPricesIsMissingEvidence() {
         assertThat(StableReferences.evaluate(quotes, tickers).deviationPct()).isNaN();
-        put("USDCUSDT", 0.9999, 1.0000, 1.0, 1_000); // 成交额不足
-        assertThat(StableReferences.evaluate(quotes, tickers).deviationPct()).isNaN();
-    }
-
-    /** 和 SystemRiskAssessor 同一口径：NaN = 证据缺失（不开新仓），超过 0.5% = 脱钩。 */
-    private static boolean blocked(StableReferences.Result r) {
-        return Double.isNaN(r.deviationPct()) || r.deviationPct() > 0.5;
+        quotes.put("USDCUSDT", new BookTicker("USDCUSDT", 0.9999, 1.0));
+        assertThat(StableReferences.evaluate(quotes, tickers).deviationPct()).isNaN(); // 只有盘口没有成交价：同原来，缺失
     }
 }

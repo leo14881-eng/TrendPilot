@@ -121,7 +121,7 @@ class ShadowFlowTest {
         assertThat(discovery.runOnce(t0).entries()).containsExactly("BUY:ABCUSDT");
         // 每轮记录稳定币参考偏离和来源（状态摘要显示）
         assertThat(jdbc.sql("SELECT value FROM app_state WHERE key = 'stable:refs'").query(String.class).single())
-                .contains("USDCUSDT 0.000% OK").contains("FDUSDUSDT - NO_QUOTE");
+                .contains("USDCUSDT last=0.000% mid=0.000% OK").contains("FDUSDUSDT last=- mid=- NO_QUOTE");
         assertThat(jdbc.sql("SELECT value FROM app_state WHERE key = 'stable:at'").query(String.class).single())
                 .isEqualTo(t0.toString());
         double price = jdbc.sql("SELECT price FROM signal_log WHERE symbol = 'ABCUSDT'").query(Double.class).single();
