@@ -322,6 +322,9 @@ public final class BtcDailyRules {
                     book.openFilters = plan.reasons();
                     book.openRegime = plan.regime();
                 }
+                else if (p.exit().trailB() && !plan.v3() && p.exit().resetPeakOnAdd()) {
+                    book.trailPeak = price; // 方案 B 加仓后重置：从这笔加仓价重新记最高价，等新均价 +activatePct% 才启动跟踪
+                }
                 book.qty += qty;
                 book.cost += l.usdt();
                 book.buys++;

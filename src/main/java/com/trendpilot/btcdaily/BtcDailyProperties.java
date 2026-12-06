@@ -108,7 +108,7 @@ public record BtcDailyProperties(boolean enabled, String version, String symbol,
      */
     public record Exit(String mode, double trailAtr, double hardStopPct, boolean requireBacktest, double partialPct,
                        double partialTrailAtr, List<String> candidates, double activatePct, double giveAtr,
-                       int timeoutDays, double floorPct, double timeoutTargetPct) {
+                       int timeoutDays, double floorPct, double timeoutTargetPct, boolean resetPeakOnAdd) {
 
         public Exit {
             if (mode == null || mode.isBlank()) mode = "FIXED";
@@ -123,18 +123,24 @@ public record BtcDailyProperties(boolean enabled, String version, String symbol,
         }
 
         public static Exit defaults() {
-            return new Exit("AUTO", 0.5, 8, true, 50, 1.0, List.of("TRAIL", "PARTIAL"), 3.0, 3.0, 30, 0.3, 0.3);
+            return new Exit("AUTO", 0.5, 8, true, 50, 1.0, List.of("TRAIL", "PARTIAL"), 3.0, 3.0, 30, 0.3, 0.3, false);
         }
 
         public Exit withMode(String m) {
             return new Exit(m, trailAtr, hardStopPct, requireBacktest, partialPct, partialTrailAtr, candidates,
-                    activatePct, giveAtr, timeoutDays, floorPct, timeoutTargetPct);
+                    activatePct, giveAtr, timeoutDays, floorPct, timeoutTargetPct, resetPeakOnAdd);
         }
 
         /** 同一套参数，换超时规则：days 天未卖后，含费成本 + targetPct% 以上就卖（days &lt; 0 = 不降目标）。 */
         public Exit withTimeout(int days, double targetPct) {
             return new Exit(mode, trailAtr, hardStopPct, requireBacktest, partialPct, partialTrailAtr, candidates,
-                    activatePct, giveAtr, days, floorPct, targetPct);
+                    activatePct, giveAtr, days, floorPct, targetPct, resetPeakOnAdd);
+        }
+
+        /** 方案 B：加仓后是否把跟踪用的最高价重置为这笔加仓价（重新等到新均价 +activatePct% 才启动跟踪）。 */
+        public Exit withResetPeakOnAdd(boolean reset) {
+            return new Exit(mode, trailAtr, hardStopPct, requireBacktest, partialPct, partialTrailAtr, candidates,
+                    activatePct, giveAtr, timeoutDays, floorPct, timeoutTargetPct, reset);
         }
 
         public boolean trailB() {
@@ -157,6 +163,12 @@ public record BtcDailyProperties(boolean enabled, String version, String symbol,
     }
 
     /** 同一套参数，换一种卖出方式（回测对比用）。 */
+    public BtcDailyProperties withResetPeakOnAdd(boolean reset) {
+        return new BtcDailyProperties(enabled, version, symbol, capUsdt, capUntil, tranches, kStrong, kWeak, stepAtr,
+                tpAtrMult, tpMinPct, carryTpPct, feeRate, slippageBps, atrDays, emaDays, backtestDays, filters,
+                stopCandidatesPct, exit.withResetPeakOnAdd(reset), strategy, v3, firstOpenPct);
+    }
+
     public BtcDailyProperties withExitMode(String mode) {
         return new BtcDailyProperties(enabled, version, symbol, capUsdt, capUntil, tranches, kStrong, kWeak, stepAtr,
                 tpAtrMult, tpMinPct, carryTpPct, feeRate, slippageBps, atrDays, emaDays, backtestDays, filters,
