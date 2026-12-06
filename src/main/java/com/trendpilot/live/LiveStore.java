@@ -51,7 +51,8 @@ public class LiveStore {
         return jdbc.sql("SELECT kind FROM live_event ORDER BY id").query(String.class).list();
     }
 
-    public void recordOrder(OrderIntent o, String mode, GuardDecision d, Instant now) {
+    /** @return 这条记录的 id（调用方 LiveOrderService.submit 是 synchronized 的，按信号取最新一条即可） */
+    public long recordOrder(OrderIntent o, String mode, GuardDecision d, Instant now) {
         BigDecimal n = o.notional();
         jdbc.sql("""
                 INSERT INTO live_dry_run_order(signal_id, strategy, venue, symbol, side, qty, price, notional_usdt,
@@ -73,6 +74,41 @@ public class LiveStore {
                 .param("rs", d.reasonText())
                 .param("t", ts(now))
                 .update();
+        return jdbc.sql("SELECT MAX(id) FROM live_dry_run_order WHERE signal_id = :s").param("s", String.valueOf(o.signalId()))
+                .query(Long.class).single();
+    }
+
+    /** 交易所明确拒绝了这笔单（retCode ≠ 0）：不算已接受，不计入持仓、额度和余额核对。 */
+    public void markSendFailed(long id, String error) {
+        jdbc.sql("UPDATE live_dry_run_order SET decision = 'SEND_FAILED', send_error = :e WHERE id = :id")
+                .param("e", error).param("id", id).update();
+    }
+
+    /** 已发出、成交结果还没确认（包括发送时网络出错、不知道交易所收没收到）。 */
+    public void markPending(long id, String error) {
+        jdbc.sql("UPDATE live_dry_run_order SET fill_status = 'PENDING', send_error = :e WHERE id = :id")
+                .param("e", error).param("id", id).update();
+    }
+
+    /** 交易所回报的最终成交（数量、成交额、各币种手续费）。 */
+    public void recordFill(long id, String status, BigDecimal qty, BigDecimal usdt, Map<String, BigDecimal> fees) {
+        jdbc.sql("UPDATE live_dry_run_order SET fill_status = :st, filled_qty = :q, filled_usdt = :u, fees = :f WHERE id = :id")
+                .param("st", status).param("q", qty.doubleValue()).param("u", usdt.doubleValue())
+                .param("f", BalanceReconciler.encode(fees)).param("id", id).update();
+    }
+
+    /** 成交结果未确认的真钱单。 */
+    public record PendingOrder(long id, String signalId, Instant createdAt) {
+    }
+
+    public List<PendingOrder> pendingFills() {
+        return jdbc.sql("SELECT id, signal_id, created_at FROM live_dry_run_order WHERE mode = 'LIVE' AND fill_status = 'PENDING' ORDER BY id")
+                .query((rs, i) -> new PendingOrder(rs.getLong(1), rs.getString(2), Instant.from(TS.parse(rs.getString(3))))).list();
+    }
+
+    /** 当前最大的下单记录 id（记账基准建立时记下，之前的单已经反映在基准余额里）。 */
+    public long maxOrderId() {
+        return jdbc.sql("SELECT COALESCE(MAX(id), 0) FROM live_dry_run_order").query(Long.class).single();
     }
 
     public boolean alreadyAccepted(String signalId) {
@@ -84,7 +120,8 @@ public class LiveStore {
     /** 策略当前持仓金额（按成本：已接受的买入 − 卖出，不低于 0）。 */
     public BigDecimal strategyExposure(String strategy, String mode) {
         Double v = jdbc.sql("""
-                SELECT COALESCE(SUM(CASE side WHEN 'BUY' THEN notional_usdt ELSE -notional_usdt END), 0)
+                SELECT COALESCE(SUM(CASE side WHEN 'BUY' THEN COALESCE(filled_usdt, notional_usdt)
+                                         ELSE -COALESCE(filled_usdt, notional_usdt) END), 0)
                 FROM live_dry_run_order WHERE strategy = :s AND mode = :m AND decision = 'ACCEPTED'
                 """).param("s", strategy).param("m", mode).query(Double.class).single();
         return BigDecimal.valueOf(Math.max(0, v));
@@ -109,17 +146,32 @@ public class LiveStore {
 
     /** 某个模式下已接受的单对余额的影响（币种 → 数量变化）。 */
     public Map<String, BigDecimal> netEffect(String mode) {
+        return netEffect(mode, 0);
+    }
+
+    /**
+     * 某个模式下 id &gt; afterId 的已接受单对余额的影响（币种 → 数量变化）。
+     * 演练单按计划数量算；真钱单按交易所回报的实际成交和手续费算（成交结果未确认的不计入，余额核对会先等它们确认）。
+     */
+    public Map<String, BigDecimal> netEffect(String mode, long afterId) {
         Map<String, BigDecimal> m = new HashMap<>();
-        jdbc.sql("SELECT symbol, side, qty, notional_usdt FROM live_dry_run_order WHERE mode = :m AND decision = 'ACCEPTED'")
-                .param("m", mode)
+        boolean live = "LIVE".equals(mode);
+        jdbc.sql("""
+                SELECT symbol, side, qty, notional_usdt, fill_status, filled_qty, filled_usdt, fees FROM live_dry_run_order
+                WHERE mode = :m AND decision = 'ACCEPTED' AND id > :after
+                """)
+                .param("m", mode).param("after", afterId)
                 .query((rs, i) -> {
+                    if (live && (rs.getString("fill_status") == null || "PENDING".equals(rs.getString("fill_status")))) return null;
                     String sym = rs.getString("symbol");
                     String base = sym.endsWith("USDT") ? sym.substring(0, sym.length() - 4) : sym;
-                    BigDecimal q = BigDecimal.valueOf(rs.getDouble("qty"));
-                    BigDecimal n = BigDecimal.valueOf(rs.getDouble("notional_usdt"));
+                    BigDecimal q = BigDecimal.valueOf(rs.getDouble(live ? "filled_qty" : "qty"));
+                    BigDecimal n = BigDecimal.valueOf(rs.getDouble(live ? "filled_usdt" : "notional_usdt"));
                     boolean buy = "BUY".equals(rs.getString("side"));
                     m.merge("USDT", buy ? n.negate() : n, BigDecimal::add);
                     m.merge(base, buy ? q : q.negate(), BigDecimal::add);
+                    String fees = rs.getString("fees");
+                    if (live && fees != null) BalanceReconciler.decode(fees).forEach((c, f) -> m.merge(c, f.negate(), BigDecimal::add));
                     return null;
                 }).list();
         return m;

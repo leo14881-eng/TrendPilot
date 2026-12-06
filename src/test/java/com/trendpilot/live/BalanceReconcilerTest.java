@@ -122,4 +122,56 @@ class BalanceReconcilerTest {
         new BalanceReconciler(store, accounts, () -> prices, kill, notifier, p, "Asia/Ho_Chi_Minh").reconcile(NOW);
         verify(notifier, never()).send(startsWith("live:hold-cap:"), anyString());
     }
+
+    /** 记一笔已成交的真钱买单，并把交易所余额改成成交后的样子。 */
+    private long liveBuy(String signal, java.time.Instant at) {
+        long id = store.recordOrder(LiveTestSupport.buy(signal, "0.01", "90000"), "LIVE", new GuardDecision(true, java.util.List.of()), at);
+        store.recordFill(id, "Filled", d("0.01"), d("900"), Map.of("BTC", d("0.00001")));
+        exchange.balances.merge("USDT", d("-900"), BigDecimal::add);
+        exchange.balances.merge("BTC", d("0.00999"), BigDecimal::add);
+        return id;
+    }
+
+    @Test
+    void liveFillsAreCountedByActualFillAndFee() {
+        r.reconcile(NOW);
+        liveBuy("s1", NOW.plusSeconds(10));
+        assertThat(r.reconcile(NOW.plusSeconds(60))).isEqualTo(BalanceReconciler.Result.OK);
+        assertThat(kill.engaged()).isFalse();
+    }
+
+    @Test
+    void pendingLiveFillMakesReconcileWaitInsteadOfMismatch() {
+        r.reconcile(NOW);
+        long id = store.recordOrder(LiveTestSupport.buy("s1", "0.01", "90000"), "LIVE", new GuardDecision(true, java.util.List.of()), NOW);
+        store.markPending(id, null);
+        exchange.balances.put("USDT", d("2100"));
+        assertThat(r.reconcile(NOW.plusSeconds(60))).isEqualTo(BalanceReconciler.Result.MISSING_DATA);
+        assertThat(kill.engaged()).isFalse();
+    }
+
+    @Test
+    void repeatedMismatchDoesNotCancelAResumeRequest() {
+        r.reconcile(NOW);
+        exchange.balances.put("USDT", d("1000"));
+        assertThat(r.reconcile(NOW.plusSeconds(60))).isEqualTo(BalanceReconciler.Result.MISMATCH);
+        String code = kill.requestResume(1, NOW.plusSeconds(120));
+        // 停机期间再核对一次（例如每天 08:05）：仍然不一致，但不能把用户的恢复请求作废
+        assertThat(r.reconcile(NOW.plusSeconds(300))).isEqualTo(BalanceReconciler.Result.MISMATCH);
+        assertThat(kill.confirmResume(code, NOW.plusSeconds(360))).isTrue();
+    }
+
+    @Test
+    void resumeAfterLiveTradesDoesNotCountOldTradesTwice() {
+        r.reconcile(NOW);
+        liveBuy("s1", NOW.plusSeconds(10));
+        exchange.balances.put("USDT", d("1000")); // 用户转出资金
+        assertThat(r.reconcile(NOW.plusSeconds(60))).isEqualTo(BalanceReconciler.Result.MISMATCH);
+        String code = kill.requestResume(1, NOW.plusSeconds(120));
+        assertThat(kill.confirmResume(code, NOW.plusSeconds(180))).isTrue();
+        // 新基准 = 恢复时的余额，已经包含 s1 的成交，不能再加一次
+        assertThat(r.reconcile(NOW.plusSeconds(240))).isEqualTo(BalanceReconciler.Result.OK);
+        liveBuy("s2", NOW.plusSeconds(300));
+        assertThat(r.reconcile(NOW.plusSeconds(360))).isEqualTo(BalanceReconciler.Result.OK);
+    }
 }

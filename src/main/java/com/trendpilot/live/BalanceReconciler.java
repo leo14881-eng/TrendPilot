@@ -33,6 +33,8 @@ public class BalanceReconciler {
     private static final Logger log = LoggerFactory.getLogger(BalanceReconciler.class);
     static final String BASELINE_KEY = "baseline";
     static final String OK_KEY = "reconcile-ok";
+    /** 记账基准建立时最大的下单记录 id：之前的真钱单已经反映在基准余额里，核对时不再重复计入。 */
+    static final String BASELINE_ORDER_KEY = "baseline-order-id";
 
     public enum Result {
         OK, MISMATCH, MISSING_DATA
@@ -78,14 +80,17 @@ public class BalanceReconciler {
         BigDecimal actualEquity = LiveValuation.equity(actual, px);
         if (actualEquity == null) return missing("有余额的币种取不到价格", day, now);
 
+        int pending = store.pendingFills().size();
+        if (pending > 0) return missing("有 " + pending + " 笔真钱单的成交结果还没确认", day, now);
         Map<String, BigDecimal> baseline = baseline();
         if (baseline == null) {
             store.put(BASELINE_KEY, encode(actual), now);
+            store.put(BASELINE_ORDER_KEY, String.valueOf(store.maxOrderId()), now);
             store.event(now, "BASELINE", encode(actual));
             baseline = actual;
         }
         Map<String, BigDecimal> expected = new HashMap<>(baseline);
-        store.netEffect("LIVE").forEach((k, v) -> expected.merge(k, v, BigDecimal::add));
+        store.netEffect("LIVE", baselineOrderId()).forEach((k, v) -> expected.merge(k, v, BigDecimal::add));
 
         Set<String> assets = new HashSet<>(expected.keySet());
         assets.addAll(actual.keySet());
@@ -107,7 +112,8 @@ public class BalanceReconciler {
             String why = "余额核对差额 " + LiveOrderGuard.money(diff) + " U（" + pct.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
                     + "%），超过 " + props.reconcileTolerancePct().toPlainString() + "%（" + accounts.account().name() + "）";
             store.event(now, "RECONCILE_MISMATCH", why);
-            killSwitch.engageAndNotify("live:reconcile:" + day, why, now);
+            // 已经停了就不再重复打开：重复打开会作废用户已经发起的 /startlive 恢复请求
+            if (!killSwitch.engaged()) killSwitch.engageAndNotify("live:reconcile:" + day, why, now);
             return Result.MISMATCH;
         }
         store.put(OK_KEY, LiveStore.ts(now), now);
@@ -130,6 +136,15 @@ public class BalanceReconciler {
         store.event(now, "RECONCILE_MISSING", why);
         notifier.send("live:reconcile-missing:" + day, "⚠️ 今天的真钱余额核对没有完成：" + why + "。核对通过前不开新仓，稍后自动再试。");
         return Result.MISSING_DATA;
+    }
+
+    /** 旧版本建立的基准没有记 id：按 0 处理（计入全部真钱单，和以前一样）。 */
+    private long baselineOrderId() {
+        try {
+            return store.get(BASELINE_ORDER_KEY).map(Long::parseLong).orElse(0L);
+        } catch (RuntimeException e) {
+            return 0L;
+        }
     }
 
     private Map<String, BigDecimal> baseline() {

@@ -87,4 +87,19 @@ class KillSwitchTest {
         assertThat(k.engaged()).isTrue();
         verify(n).send(eq("live:x"), contains("回撤 36%"));
     }
+
+    @Test
+    void resumeResetsTheEquityPeakSoADrawdownStopDoesNotRetriggerAtOnce() {
+        LiveStore store = LiveTestSupport.store();
+        Notifier n = mock(Notifier.class);
+        LiveProperties p = LiveTestSupport.enabledDryRun();
+        KillSwitch k = new KillSwitch(store, n, p);
+        DrawdownBrake brake = new DrawdownBrake(store, k, n, p, "Asia/Ho_Chi_Minh");
+        brake.update(new java.math.BigDecimal("10000"), NOW);
+        assertThat(brake.update(new java.math.BigDecimal("6000"), NOW.plusSeconds(300))).isEqualTo(DrawdownBrake.Level.KILL);
+        String code = k.requestResume(1, NOW.plusSeconds(400));
+        assertThat(k.confirmResume(code, NOW.plusSeconds(500))).isTrue();
+        assertThat(brake.update(new java.math.BigDecimal("6000"), NOW.plusSeconds(600))).isEqualTo(DrawdownBrake.Level.NORMAL);
+        assertThat(k.engaged()).isFalse();
+    }
 }
