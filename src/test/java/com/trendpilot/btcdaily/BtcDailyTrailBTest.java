@@ -205,4 +205,36 @@ class BtcDailyTrailBTest {
         BtcDailyRules.Exit loss = new BtcDailyRules.Exit(book.avgCost() * 0.99, "测试");
         assertThat(BtcDailyRules.profitable(book, loss, 0.0002, fixed)).isFalse();
     }
+
+    /** 先涨 2.5%（没到激活线）再跌、加满三档：最高价还停在加仓前，比新均价高 3% 以上。 */
+    static Book riseThenAdd(BtcDailyProperties p) {
+        Book book = new Book();
+        DailyPlan pl = BtcDailyRules.plan(DAY, daily(DAY.minusDays(1), 60, 60_000, 1_000), 60_000, book, p);
+        assertThat(BtcDailyRules.onBar(pl, book, bar(DAY, 0, 60_000, 60_000, 59_900, 59_950), p)).hasSize(1);
+        assertThat(BtcDailyRules.onBar(pl, book, bar(DAY, 1, 59_950, 61_500, 59_950, 61_000), p)).isEmpty();
+        List<Fill> adds = BtcDailyRules.onBar(pl, book, bar(DAY, 2, 61_000, 61_000, 58_900, 58_950), p);
+        assertThat(adds).extracting(Fill::side).containsExactly(Fill.Side.BUY, Fill.Side.BUY);
+        return book;
+    }
+
+    @Test
+    void withoutResetAStalePeakActivatesTrailingRightAfterAdds() {
+        Book book = riseThenAdd(P);
+        DailyPlan pl = plan(DAY, book, 60_000);
+        double floor = BtcDailyRules.floorB(book, P);
+        // 价格回到保底价附近就卖了（没等到新均价 +3%）
+        List<Fill> f = BtcDailyRules.onBar(pl, book, bar(DAY, 3, floor + 50, floor + 80, floor - 20, floor + 10), P);
+        assertThat(f).extracting(Fill::side).containsExactly(Fill.Side.SELL);
+    }
+
+    @Test
+    void withResetTrailingWaitsForTheNewAveragePlusThreePercent() {
+        BtcDailyProperties reset = P.withResetPeakOnAdd(true);
+        Book book = riseThenAdd(reset);
+        DailyPlan pl = BtcDailyRules.plan(DAY, daily(DAY.minusDays(1), 60, 60_000, 1_000), 60_000, book, reset);
+        double floor = BtcDailyRules.floorB(book, reset);
+        assertThat(BtcDailyRules.onBar(pl, book, bar(DAY, 3, floor + 50, floor + 80, floor - 20, floor + 10), reset)).isEmpty();
+        assertThat(BtcDailyRules.trailLineB(book, pl, reset)).isNaN();
+        assertThat(book.holding()).isTrue();
+    }
 }
