@@ -2,7 +2,7 @@
 
 ## 发布规则（用户 2026-10-21 要求："以后只能这个窗口发布"）
 
-- **只有一个窗口负责发布 TrendPilot**，也就是 Claude-Session `session_01QRJgXE9BJh6gNQKbryLBkK`。发布包括：往 `main` 或 `staging` 推送、运行 `./scripts/ship.sh`、改服务器、改电脑上的自动更新。
+- **只有一个窗口负责发布 TrendPilot**，也就是 Claude-Session `session_01Lj5rmdSCNj7f2WHVueCcii`（2026-12-06 起，新版项目"币圈"的讨论串「接手 TrendPilot 发布窗口」；用户："以后这个窗口执行所有权限，另一个窗口将关闭"）。旧窗口 `session_01QRJgXE9BJh6gNQKbryLBkK` 已停止发布。发布包括：往 `main` 或 `staging` 推送、运行 `./scripts/ship.sh`、改服务器、改电脑上的自动更新。
 - 其他窗口可以做研究、回测、写方案，但**不要推送到 `main`/`staging`，也不要运行 `ship.sh`**，文档也一样。做法：
   1. 把改动推到你自己的分支 `research/<主题>`（不会触发部署）；
   2. 告诉用户分支名和一句话说明，由用户转给发布窗口审核、合并和发布。
