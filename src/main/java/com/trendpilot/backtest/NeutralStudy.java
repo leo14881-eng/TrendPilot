@@ -234,6 +234,13 @@ public final class NeutralStudy {
         return z.getHour() == 0 && z.getDayOfWeek() == DayOfWeek.MONDAY;
     }
 
+    /** 0 = BTC 跌、篮子跌得少；1 = BTC 跌、篮子涨；2 = BTC 跌、篮子跌得更多；3 = BTC 涨或平。 */
+    static int cls(double[] w) {
+        if (!(w[2] < 0)) return 3;
+        if (w[3] >= 0) return 1;
+        return w[3] > w[2] ? 0 : 2;
+    }
+
     static double stopPct(Kind k) {
         return switch (k) {
             case K1_STOP -> 0.4;
@@ -394,6 +401,7 @@ public final class NeutralStudy {
         r.equityByHour = new double[hours];
         double prevEq = 0, weekStartEq = 0;
         long weekStartT = 0;
+        double weekBtc = Double.NaN;
         int idx = 0;
         // 逐 15m 推进（调仓在 :15 收盘；盯市和资金费按整点）
         for (int q = firstTradeQ(); q < endQ; q++) {
@@ -515,7 +523,19 @@ public final class NeutralStudy {
                 peak = Math.max(peak, eq);
                 r.maxDd = Math.max(r.maxDd, peak - eq);
                 if (z.getDayOfWeek() == DayOfWeek.MONDAY && z.getHour() == 0) {
-                    if (weekStartT != 0) r.weekly.add(new double[]{weekStartT, eq - weekStartEq});
+                    double bNow = data.btc.lastClose(q, 8);
+                    double bsum = 0;
+                    int bn = 0;
+                    for (Map.Entry<String, Pos> e : pos.entrySet()) {
+                        double p = price(e.getKey(), q);
+                        if (e.getValue().qty < 0 && !Double.isNaN(p) && e.getValue().ref > 0) {
+                            bsum += p / e.getValue().ref - 1;
+                            bn++;
+                        }
+                    }
+                    if (weekStartT != 0) r.weekly.add(new double[]{weekStartT, eq - weekStartEq, (bNow / weekBtc - 1) * 100,
+                            bn == 0 ? Double.NaN : bsum / bn * 100});
+                    weekBtc = bNow;
                     weekStartT = data.time(q);
                     weekStartEq = eq;
                 }
@@ -592,6 +612,34 @@ public final class NeutralStudy {
         b.append("\n|---|");
         for (int g = 1; g < Regimes.NAMES.length; g++) b.append("---:|");
         b.append('\n').append(regs);
+        b.append("\n### BTC 下跌周拆分（K1 持仓周；篮子 = 当周空头篮子平均涨跌）\n\n| 方案 | 情形 | 周数 | 占持仓周 | 合计 U | 每周均值 U | 最差一周 U | 最长连续亏损周 | 连续亏损最多 U |\n|---|---|---:|---:|---:|---:|---:|---:|---:|\n");
+        for (Kind k : List.of(Kind.K1, Kind.K1_SAFE)) {
+            Result r = main.get(k);
+            if (r == null) continue;
+            List<double[]> held = r.weekly.stream().filter(x -> !Double.isNaN(x[3])).toList();
+            String[] names = {"BTC 跌、山寨也跌但跌得少", "BTC 跌、山寨涨", "BTC 跌、山寨跌得更多", "BTC 涨的周"};
+            for (int c = 0; c < 4; c++) {
+                final int cc = c;
+                List<double[]> wk = held.stream().filter(x -> cls(x) == cc).toList();
+                double sum = wk.stream().mapToDouble(x -> x[1]).sum();
+                double worst = wk.stream().mapToDouble(x -> x[1]).min().orElse(0);
+                int run = 0, best = 0;
+                double runU = 0, bestU = 0;
+                for (double[] x : held) {
+                    if (cls(x) == cc && x[1] < 0) {
+                        run++;
+                        runU += x[1];
+                        if (runU < bestU) bestU = runU;
+                        best = Math.max(best, run);
+                    } else {
+                        run = 0;
+                        runU = 0;
+                    }
+                }
+                b.append(String.format(Locale.ROOT, "| %s | %s | %d | %d%% | %,.0f | %,.0f | %,.0f | %d | %,.0f |%n", title(k), names[c], wk.size(),
+                        held.isEmpty() ? 0 : wk.size() * 100 / held.size(), sum, wk.isEmpty() ? 0 : sum / wk.size(), worst, best, bestU));
+            }
+        }
         b.append('\n').append(gateStats());
         b.append("\n### 每周盈亏分位（U）\n\n| 方案 | 周数 | 最差 | 5% | 中位 | 95% | 最好 | 赚钱周占比 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
         for (Result r : main.values()) {
