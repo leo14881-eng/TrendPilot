@@ -44,6 +44,10 @@ public final class NeutralStudy {
         K3,
         /** 多 7 天平均资金费最低 20% / 空最高 20%。 */
         K4,
+        /** K1 + 单币止损：空头的币从开仓均价涨 40% 就平掉，到下周一再按规则开（2026-12-11 压力测试补登记）。 */
+        K1_STOP,
+        /** K1 + 停手开关：调仓时可做池山寨 28 天涨幅中位数高于 BTC 28 天涨幅，这一周全部空仓（补登记）。 */
+        K1_GATE,
         /** 参照：只多 BTC（20,000U，不调仓）。 */
         BTC_HOLD,
         /** 参照：BTC 日收盘在 50 日均线上方才持有 20,000U，否则空仓（每天 00:15 判断）。 */
@@ -56,6 +60,8 @@ public final class NeutralStudy {
             case K2 -> "K2 多 BTC / 空成交额前 30 山寨";
             case K3 -> "K3 多低波动山寨 / 空高波动山寨（各 20%）";
             case K4 -> "K4 多低资金费 / 空高资金费（各 20%）";
+            case K1_STOP -> "K1 + 单币涨 40% 止损";
+            case K1_GATE -> "K1 + 山寨 28 天强于 BTC 时停手";
             case BTC_HOLD -> "参照：一直持有 BTC 20,000U";
             case BTC_MA50 -> "参照：BTC 50 日线上方持有 20,000U";
         };
@@ -66,7 +72,8 @@ public final class NeutralStudy {
         final String name;
         double[] equityByHour;
         double pnl, pnlValid, pnlRecent, maxDd, fundingPnl, costPaid, longPnl, shortPnl;
-        int trades, liquidations;
+        int trades, liquidations, stops;
+        double worstCoinLoss;
         final Map<Integer, Double> byYear = new java.util.TreeMap<>();
         final double[] byRegime = new double[Regimes.NAMES.length];
         final List<double[]> weekly = new ArrayList<>();
@@ -161,8 +168,9 @@ public final class NeutralStudy {
         List<String> el = eligible(q);
         if (el.size() < 20) return t;
         List<String> longs = new ArrayList<>(), shorts = new ArrayList<>();
+        if (k == Kind.K1_GATE && altsStrong(el, q)) return t;
         switch (k) {
-            case K1 -> {
+            case K1, K1_STOP, K1_GATE -> {
                 Map<String, Double> v = new HashMap<>();
                 for (String s : el) v.put(s, vol7d(s, q));
                 shorts = tail(el, v, 0.2, true);
@@ -209,6 +217,19 @@ public final class NeutralStudy {
         if (k == Kind.BTC_HOLD) return q == firstTradeQ();
         if (k == Kind.BTC_MA50) return z.getHour() == 0;
         return z.getHour() == 0 && z.getDayOfWeek() == DayOfWeek.MONDAY;
+    }
+
+    /** 可做池山寨 28 天涨幅中位数 > BTC 28 天涨幅。 */
+    boolean altsStrong(List<String> el, int q) {
+        List<Double> r = new ArrayList<>();
+        for (String s : el) {
+            double x = new FactorStudy.Ctx(data, s, q).ret(28 * MarketData.DAY);
+            if (!Double.isNaN(x)) r.add(x);
+        }
+        double b = new FactorStudy.Ctx(data, MarketData.BTC, q).ret(28 * MarketData.DAY);
+        if (r.size() < 10 || Double.isNaN(b)) return false;
+        java.util.Collections.sort(r);
+        return r.get(r.size() / 2) > b;
     }
 
     private int firstTradeQ() {
@@ -262,7 +283,10 @@ public final class NeutralStudy {
                     double p = price(e.getKey(), q);
                     boolean gone = x == null || x.lastIndex() < q - MarketData.DAY;
                     boolean liq = p0.qty < 0 && !Double.isNaN(p) && -p0.qty * (p - p0.avg) >= p0.margin;
-                    if (gone || liq) {
+                    if (p0.qty < 0 && !Double.isNaN(p)) r.worstCoinLoss = Math.max(r.worstCoinLoss, -p0.qty * (p - p0.avg));
+                    boolean stop = k == Kind.K1_STOP && p0.qty < 0 && !Double.isNaN(p) && p >= p0.avg * 1.4;
+                    if (stop && !liq) r.stops++;
+                    if (gone || liq || stop) {
                         double px = gone ? x == null ? p0.avg : x.lastClose(x.lastIndex(), 1) : p;
                         double c = Math.abs(p0.qty) * px * (FEE + Costs.impact(vol24(e.getKey(), q), Math.abs(p0.qty) * px)) * costMult;
                         double legPnl = p0.qty * (px - p0.avg);
@@ -389,14 +413,19 @@ public final class NeutralStudy {
                     r.name, r.pnl, r.pnlValid, r.pnlRecent, r.maxDd, w[0], w[1], w[2], r.longPnl, r.shortPnl, r.fundingPnl, r.costPaid, r2.pnl, rnd, beat,
                     r.liquidations));
             years.append("| ").append(r.name).append(" |");
-            for (int y = 2022; y <= 2026; y++) years.append(String.format(Locale.ROOT, " %,.0f |", r.byYear.getOrDefault(y, 0.0)));
+            for (int y = 2020; y <= 2026; y++) years.append(String.format(Locale.ROOT, " %,.0f |", r.byYear.getOrDefault(y, 0.0)));
             years.append('\n');
             regs.append("| ").append(r.name).append(" |");
             for (int g = 1; g < Regimes.NAMES.length; g++) regs.append(String.format(Locale.ROOT, " %,.0f |", r.byRegime[g]));
             regs.append('\n');
             writeEquity(outDir, k, r);
         }
-        b.append("\n### 按年份（U）\n\n| 方案 | 2022 | 2023 | 2024 | 2025 | 2026 |\n|---|---:|---:|---:|---:|---:|\n").append(years);
+        b.append("\n### 尾部风险\n\n| 方案 | 空头单币最大浮亏 U | 止损次数 | 爆仓次数 | 最差一周 U |\n|---|---:|---:|---:|---:|\n");
+        for (Result r : main.values()) {
+            double worst = r.weekly.stream().mapToDouble(x -> x[1]).min().orElse(0);
+            b.append(String.format(Locale.ROOT, "| %s | %,.0f | %d | %d | %,.0f |%n", r.name, r.worstCoinLoss, r.stops, r.liquidations, worst));
+        }
+        b.append("\n### 按年份（U）\n\n| 方案 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n").append(years);
         b.append("\n### 六种行情（U，按每小时盈亏归到当时的行情）\n\n| 方案 |");
         for (int g = 1; g < Regimes.NAMES.length; g++) b.append(' ').append(Regimes.NAMES[g]).append(" |");
         b.append("\n|---|");
