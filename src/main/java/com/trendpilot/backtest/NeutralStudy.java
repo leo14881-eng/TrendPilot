@@ -58,6 +58,8 @@ public final class NeutralStudy {
         K1_BREADTH,
         /** K1 + 单币 25% 止损 + 空头腿 1,000U 止损 + G28 开关。 */
         K1_SAFE,
+        /** K1 + 40% 止损，空头只取波动最高的 10 / 15 / 30 个（小资金版比较，金额按 10,000U 一条腿算，报告里折算）。 */
+        K1_N10, K1_N15, K1_N30,
         /** 参照：只多 BTC（20,000U，不调仓）。 */
         BTC_HOLD,
         /** 参照：BTC 日收盘在 50 日均线上方才持有 20,000U，否则空仓（每天 00:15 判断）。 */
@@ -77,6 +79,9 @@ public final class NeutralStudy {
             case K1_GATE14 -> "K1 + 开关 G14（山寨 14 天强于 BTC 就停）";
             case K1_BREADTH -> "K1 + 开关 B60（≥60% 山寨在 50 日线上就停）";
             case K1_SAFE -> "K1 + 25% 止损 + 腿止损 + G28";
+            case K1_N10 -> "K1 + 40% 止损，空 10 个";
+            case K1_N15 -> "K1 + 40% 止损，空 15 个";
+            case K1_N30 -> "K1 + 40% 止损，空 30 个";
             case BTC_HOLD -> "参照：一直持有 BTC 20,000U";
             case BTC_MA50 -> "参照：BTC 50 日线上方持有 20,000U";
         };
@@ -185,10 +190,15 @@ public final class NeutralStudy {
         List<String> longs = new ArrayList<>(), shorts = new ArrayList<>();
         if (gateOn(k, el, q)) return t;
         switch (k) {
-            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE -> {
+            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE, K1_N10, K1_N15, K1_N30 -> {
                 Map<String, Double> v = new HashMap<>();
                 for (String s : el) v.put(s, vol7d(s, q));
+                int fixed = k == Kind.K1_N10 ? 10 : k == Kind.K1_N15 ? 15 : k == Kind.K1_N30 ? 30 : 0;
                 shorts = tail(el, v, 0.2, true);
+                if (fixed > 0) {
+                    List<String> all = tail(el, v, 1.0, true);
+                    shorts = all.size() < fixed ? List.of() : new ArrayList<>(all.subList(all.size() - fixed, all.size()));
+                }
                 longs = List.of(MarketData.BTC);
             }
             case K2 -> {
@@ -243,7 +253,7 @@ public final class NeutralStudy {
 
     static double stopPct(Kind k) {
         return switch (k) {
-            case K1_STOP -> 0.4;
+            case K1_STOP, K1_N10, K1_N15, K1_N30 -> 0.4;
             case K1_STOP25, K1_SAFE -> 0.25;
             default -> 0;
         };
