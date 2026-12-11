@@ -120,6 +120,18 @@ public final class BacktestMain {
         int splitQ = (int) ((split.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - start) / Series.Q);
         String period = tradeFrom + " ～ " + endDay.minusDays(1) + "（验证期从 " + split + " 开始）";
 
+        if (args.length > 8 && args[8].equals("neutral")) {
+            // 2026-12-11 山寨多头重设计：市场中性候选（只需资金费率，不下载持仓量等 metrics）
+            FuturesData fd = new FuturesData(dataDir.resolve("futures"), start, size / 4 + 1);
+            LocalDate metricsTo = lastDay != null ? lastDay : to.atEndOfMonth();
+            fd.load(data.series.keySet(), from, to, metricsTo.plusDays(1), metricsTo);
+            int recentQ = NeutralStudy.qOf(data, LocalDate.of(2026, 10, 1));
+            NeutralStudy ns = new NeutralStudy(data, fd, regimes, fromQ, splitQ, recentQ, size);
+            String md = "# 山寨多头重设计：市场中性候选（" + period + "）\n\n" + fd.summary() + "\n\n" + ns.runAll(outDir);
+            Files.writeString(outDir.resolve("report.md"), md);
+            System.out.println(md);
+            return;
+        }
         if (edgeOnly) {
             // 只做信号检验（长历史时不跑买卖模拟，省内存和时间）
             EdgeStudy edge = new EdgeStudy(data, regimes, tape, params.review().minScore());

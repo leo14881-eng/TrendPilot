@@ -46,6 +46,8 @@ public final class FuturesData {
         public final String perp;
         /** 最近一次结算的资金费率（%，每期）。 */
         public final float[] funding;
+        /** 结算时刻的费率（%，不向后填充；同一小时多次结算相加），用来逐期计资金费。 */
+        public final float[] settled;
         /** 持仓价值（USDT）。 */
         public final float[] oiValue;
         /** 大户持仓多空比（sum_toptrader_long_short_ratio）。 */
@@ -61,6 +63,7 @@ public final class FuturesData {
         Fut(String perp, int hours) {
             this.perp = perp;
             funding = nan(hours);
+            settled = nan(hours);
             oiValue = nan(hours);
             topLs = nan(hours);
             ls = nan(hours);
@@ -234,6 +237,7 @@ public final class FuturesData {
             if (!f.seenFunding && h > 7 * 24) f.listedHour = Math.max(0, h - Math.max(1, interval));
             f.seenFunding = true;
             f.funding[h] = (float) rate;
+            f.settled[h] = Float.isNaN(f.settled[h]) ? (float) rate : f.settled[h] + (float) rate;
         }
     }
 
