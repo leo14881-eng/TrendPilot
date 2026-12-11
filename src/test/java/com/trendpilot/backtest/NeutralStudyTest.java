@@ -16,6 +16,11 @@ class NeutralStudyTest {
 
     /** BTC flat; 40 alts fall 0.5% a day; funding +0.01% every 8h on every perp. */
     static Object[] world(int days, boolean funding) {
+        return world(days, funding, 0.995);
+    }
+
+    /** dailyDrift = 山寨每天涨跌倍数（0.995 = 每天跌 0.5%）。 */
+    static Object[] world(int days, boolean funding, double dailyDrift) {
         int size = days * 96;
         Map<String, Series> map = new HashMap<>();
         FuturesData fd = new FuturesData(java.nio.file.Path.of("unused"), START, size / 4 + 1);
@@ -24,7 +29,7 @@ class NeutralStudyTest {
             Series s = new Series(sym, START, size);
             double p = 100;
             for (int i = 0; i < size; i++) {
-                if (k > 0) p *= Math.pow(0.995, 1.0 / 96) * (1 + ((i + k) % 2 == 0 ? 0.001 * k / 40 : -0.001 * k / 40));
+                if (k > 0) p *= Math.pow(dailyDrift, 1.0 / 96) * (1 + ((i + k) % 2 == 0 ? 0.001 * k / 40 : -0.001 * k / 40));
                 s.set(i, p, p, p, p, 50_000_000);
             }
             map.put(sym, s);
@@ -76,5 +81,23 @@ class NeutralStudyTest {
         Map<String, Double> t = ns.target(NeutralStudy.Kind.K1, 45 * 96, null);
         assertThat(t.get(MarketData.BTC)).isEqualTo(10_000.0);
         assertThat(t.values().stream().filter(x -> x < 0).mapToDouble(Double::doubleValue).sum()).isCloseTo(-10_000, within(1e-6));
+    }
+
+    @Test
+    void altSeasonGateStaysFlatAndStopsCapTheShortLoss() {
+        Object[] w = world(100, false, 1.03);   // 山寨每天涨 3%，BTC 不动
+        MarketData data = (MarketData) w[0];
+        NeutralStudy ns = new NeutralStudy(data, (FuturesData) w[1], new Regimes(data), 40 * 96, 60 * 96, 70 * 96, data.size);
+        NeutralStudy.Result raw = ns.run(NeutralStudy.Kind.K1, 1, null, "k1");
+        NeutralStudy.Result gate = ns.run(NeutralStudy.Kind.K1_GATE, 1, null, "gate");
+        NeutralStudy.Result stop = ns.run(NeutralStudy.Kind.K1_STOP25, 1, null, "stop");
+        NeutralStudy.Result leg = ns.run(NeutralStudy.Kind.K1_LEGSTOP, 1, null, "leg");
+        assertThat(raw.pnl).isLessThan(-5_000);
+        assertThat(gate.pnl).isCloseTo(0, within(1.0));
+        assertThat(stop.stops).isGreaterThan(0);
+        assertThat(stop.pnl).isGreaterThan(raw.pnl);
+        assertThat(leg.legStops).isGreaterThan(0);
+        assertThat(leg.pnl).isGreaterThan(raw.pnl);
+        assertThat(ns.altExcess(ns.eligible(50 * 96), 50 * 96, -28)).isGreaterThan(50);
     }
 }

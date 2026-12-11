@@ -46,8 +46,18 @@ public final class NeutralStudy {
         K4,
         /** K1 + 单币止损：空头的币从开仓均价涨 40% 就平掉，到下周一再按规则开（2026-12-11 压力测试补登记）。 */
         K1_STOP,
-        /** K1 + 停手开关：调仓时可做池山寨 28 天涨幅中位数高于 BTC 28 天涨幅，这一周全部空仓（补登记）。 */
+        /** K1 + 单币涨 25% 止损。 */
+        K1_STOP25,
+        /** K1 + 空头腿整体止损：本周空头腿亏到 1,000U（腿的 10%）就全部平掉，到下周一再开。 */
+        K1_LEGSTOP,
+        /** K1 + 山寨季开关 G28：每天检查，可做池山寨 28 天涨幅中位数高于 BTC 28 天涨幅就全部平仓、不开新仓。 */
         K1_GATE,
+        /** K1 + 山寨季开关 G14：同上，用 14 天。 */
+        K1_GATE14,
+        /** K1 + 山寨季开关 B60：可做池里收盘在 50 日均线上方的山寨 ≥ 60%。 */
+        K1_BREADTH,
+        /** K1 + 单币 25% 止损 + 空头腿 1,000U 止损 + G28 开关。 */
+        K1_SAFE,
         /** 参照：只多 BTC（20,000U，不调仓）。 */
         BTC_HOLD,
         /** 参照：BTC 日收盘在 50 日均线上方才持有 20,000U，否则空仓（每天 00:15 判断）。 */
@@ -61,7 +71,12 @@ public final class NeutralStudy {
             case K3 -> "K3 多低波动山寨 / 空高波动山寨（各 20%）";
             case K4 -> "K4 多低资金费 / 空高资金费（各 20%）";
             case K1_STOP -> "K1 + 单币涨 40% 止损";
-            case K1_GATE -> "K1 + 山寨 28 天强于 BTC 时停手";
+            case K1_GATE -> "K1 + 开关 G28（山寨 28 天强于 BTC 就停）";
+            case K1_STOP25 -> "K1 + 单币涨 25% 止损";
+            case K1_LEGSTOP -> "K1 + 空头腿本周亏 1,000U 全平";
+            case K1_GATE14 -> "K1 + 开关 G14（山寨 14 天强于 BTC 就停）";
+            case K1_BREADTH -> "K1 + 开关 B60（≥60% 山寨在 50 日线上就停）";
+            case K1_SAFE -> "K1 + 25% 止损 + 腿止损 + G28";
             case BTC_HOLD -> "参照：一直持有 BTC 20,000U";
             case BTC_MA50 -> "参照：BTC 50 日线上方持有 20,000U";
         };
@@ -72,7 +87,7 @@ public final class NeutralStudy {
         final String name;
         double[] equityByHour;
         double pnl, pnlValid, pnlRecent, maxDd, fundingPnl, costPaid, longPnl, shortPnl;
-        int trades, liquidations, stops;
+        int trades, liquidations, stops, legStops, gateExits;
         double worstCoinLoss;
         final Map<Integer, Double> byYear = new java.util.TreeMap<>();
         final double[] byRegime = new double[Regimes.NAMES.length];
@@ -101,7 +116,7 @@ public final class NeutralStudy {
 
     /** 持仓：数量（正 = 多，负 = 空）、开仓名义（爆仓判断用）、开仓均价。 */
     private static final class Pos {
-        double qty, margin, avg;
+        double qty, margin, avg, ref;
     }
 
     /** q 时（第 q 根收盘）可做的山寨：池内前 100、不含 BTC/ETH、有永续、现货满 30 天、24h 成交额 ≥ 3M。 */
@@ -168,9 +183,9 @@ public final class NeutralStudy {
         List<String> el = eligible(q);
         if (el.size() < 20) return t;
         List<String> longs = new ArrayList<>(), shorts = new ArrayList<>();
-        if (k == Kind.K1_GATE && altsStrong(el, q)) return t;
+        if (gateOn(k, el, q)) return t;
         switch (k) {
-            case K1, K1_STOP, K1_GATE -> {
+            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE -> {
                 Map<String, Double> v = new HashMap<>();
                 for (String s : el) v.put(s, vol7d(s, q));
                 shorts = tail(el, v, 0.2, true);
@@ -219,17 +234,141 @@ public final class NeutralStudy {
         return z.getHour() == 0 && z.getDayOfWeek() == DayOfWeek.MONDAY;
     }
 
-    /** 可做池山寨 28 天涨幅中位数 > BTC 28 天涨幅。 */
+    static double stopPct(Kind k) {
+        return switch (k) {
+            case K1_STOP -> 0.4;
+            case K1_STOP25, K1_SAFE -> 0.25;
+            default -> 0;
+        };
+    }
+
+    static double legStop(Kind k) {
+        return k == Kind.K1_LEGSTOP || k == Kind.K1_SAFE ? 1000 : 0;
+    }
+
+    static boolean hasGate(Kind k) {
+        return k == Kind.K1_GATE || k == Kind.K1_GATE14 || k == Kind.K1_BREADTH || k == Kind.K1_SAFE;
+    }
+
+    boolean gateOn(Kind k, List<String> el, int q) {
+        return switch (k) {
+            case K1_GATE, K1_SAFE -> altsStrong(el, q, 28);
+            case K1_GATE14 -> altsStrong(el, q, 14);
+            case K1_BREADTH -> breadth50(el, q) >= 0.6;
+            default -> false;
+        };
+    }
+
+    /** 可做池里收盘在自己 50 日收盘均线上方的比例；不足 10 个币为 NaN。 */
+    double breadth50(List<String> el, int q) {
+        int n = 0, up = 0;
+        for (String s : el) {
+            Series x = data.get(s);
+            double sum = 0;
+            int k = 0;
+            for (int d = 0; d < 50; d++) {
+                double c = x.lastClose(q - d * MarketData.DAY, 8);
+                if (!Double.isNaN(c)) {
+                    sum += c;
+                    k++;
+                }
+            }
+            if (k < 40 || !x.has(q)) continue;
+            n++;
+            if (x.close[q] > sum / k) up++;
+        }
+        return n < 10 ? Double.NaN : (double) up / n;
+    }
+
+    /** 可做池山寨 days 天涨幅中位数 > BTC 同期涨幅。 */
     boolean altsStrong(List<String> el, int q) {
+        return altsStrong(el, q, 28);
+    }
+
+    boolean altsStrong(List<String> el, int q, int days) {
+        double ex = altExcess(el, q, -days);
+        return !Double.isNaN(ex) && ex > 0;
+    }
+
+    /** 山寨涨幅中位数 − BTC 涨幅（百分点）。days < 0 = 过去 |days| 天；days > 0 = 之后 days 天（只用于事后标注真山寨季）。 */
+    double altExcess(List<String> el, int q, int days) {
+        int n = Math.abs(days) * MarketData.DAY;
+        int a = days < 0 ? q - n : q, b = days < 0 ? q : q + n;
+        if (a < 0 || b >= data.size) return Double.NaN;
         List<Double> r = new ArrayList<>();
         for (String s : el) {
-            double x = new FactorStudy.Ctx(data, s, q).ret(28 * MarketData.DAY);
-            if (!Double.isNaN(x)) r.add(x);
+            Series x = data.get(s);
+            double pa = x.lastClose(a, 8), pb = x.lastClose(b, 8);
+            if (pa > 0 && pb > 0) r.add((pb / pa - 1) * 100);
         }
-        double b = new FactorStudy.Ctx(data, MarketData.BTC, q).ret(28 * MarketData.DAY);
-        if (r.size() < 10 || Double.isNaN(b)) return false;
+        double ba = data.btc.lastClose(a, 8), bb = data.btc.lastClose(b, 8);
+        if (r.size() < 10 || !(ba > 0) || !(bb > 0)) return Double.NaN;
         java.util.Collections.sort(r);
-        return r.get(r.size() / 2) > b;
+        return r.get(r.size() / 2) - (bb / ba - 1) * 100;
+    }
+
+    /**
+     * 开关的识别延迟和误判：事后标注"真山寨季日" = 这一天之后 28 天山寨中位数比 BTC 多涨 ≥ 10 个百分点（只用于评估，不参与交易）；
+     * 相隔 ≤ 7 天的真山寨季日合成一段。延迟 = 开关在这段里（或开始前 14 天内）第一次打开的日期 − 这段开始日；没打开算漏报。
+     * 误判 = 开关打开的一段（相隔 ≤ 3 天合并）里没有一天是真山寨季日。
+     */
+    String gateStats() {
+        int days = (endQ - fromQ) / MarketData.DAY;
+        boolean[] truth = new boolean[days];
+        boolean[][] on = new boolean[3][days];
+        Kind[] gs = {Kind.K1_GATE, Kind.K1_GATE14, Kind.K1_BREADTH};
+        for (int d = 0; d < days; d++) {
+            int q = fromQ + d * MarketData.DAY;
+            List<String> el = eligible(q);
+            if (el.size() < 20) continue;
+            double fx = altExcess(el, q, 28);
+            truth[d] = !Double.isNaN(fx) && fx >= 10;
+            for (int g = 0; g < 3; g++) on[g][d] = gateOn(gs[g], el, q);
+        }
+        List<int[]> eps = runs(truth, 7);
+        StringBuilder b = new StringBuilder("### 山寨季开关：识别延迟与误判\n\n");
+        b.append("事后标注的真山寨季（之后 28 天山寨中位数比 BTC 多涨 ≥ 10 个百分点，相隔 ≤ 7 天合并）共 ").append(eps.size()).append(" 段：");
+        for (int[] e : eps) b.append(day(e[0])).append("～").append(day(e[1])).append("；");
+        b.append("\n\n| 开关 | 打开天数占比 | 打开段数 | 误判段数 | 识别到的真山寨季段 | 漏报 | 延迟天数（每段，负数 = 提前） |\n|---|---:|---:|---:|---:|---:|---|\n");
+        for (int g = 0; g < 3; g++) {
+            List<int[]> ons = runs(on[g], 3);
+            int fa = 0;
+            for (int[] o : ons) {
+                boolean hit = false;
+                for (int d = o[0]; d <= o[1]; d++) hit |= truth[d];
+                if (!hit) fa++;
+            }
+            int hitN = 0, miss = 0;
+            StringBuilder dl = new StringBuilder();
+            for (int[] e : eps) {
+                int first = -1;
+                for (int d = Math.max(0, e[0] - 14); d <= e[1]; d++) if (on[g][d]) { first = d; break; }
+                if (first < 0) { miss++; dl.append("漏 "); } else { hitN++; dl.append(first - e[0]).append(' '); }
+            }
+            long onDays = 0;
+            for (boolean x : on[g]) if (x) onDays++;
+            b.append(String.format(Locale.ROOT, "| %s | %d%% | %d | %d | %d | %d | %s |%n", title(gs[g]), onDays * 100 / Math.max(1, days), ons.size(), fa, hitN,
+                    miss, dl.toString().trim()));
+        }
+        return b.append('\n').toString();
+    }
+
+    private String day(int d) {
+        return Instant.ofEpochMilli(data.time(fromQ + d * MarketData.DAY)).atZone(ZoneOffset.UTC).toLocalDate().toString();
+    }
+
+    static List<int[]> runs(boolean[] v, int gap) {
+        List<int[]> out = new ArrayList<>();
+        int s = -1, last = -1;
+        for (int i = 0; i < v.length; i++) {
+            if (!v[i]) continue;
+            if (s >= 0 && i - last <= gap + 1) { last = i; continue; }
+            if (s >= 0) out.add(new int[]{s, last});
+            s = i;
+            last = i;
+        }
+        if (s >= 0) out.add(new int[]{s, last});
+        return out;
     }
 
     private int firstTradeQ() {
@@ -284,7 +423,7 @@ public final class NeutralStudy {
                     boolean gone = x == null || x.lastIndex() < q - MarketData.DAY;
                     boolean liq = p0.qty < 0 && !Double.isNaN(p) && -p0.qty * (p - p0.avg) >= p0.margin;
                     if (p0.qty < 0 && !Double.isNaN(p)) r.worstCoinLoss = Math.max(r.worstCoinLoss, -p0.qty * (p - p0.avg));
-                    boolean stop = k == Kind.K1_STOP && p0.qty < 0 && !Double.isNaN(p) && p >= p0.avg * 1.4;
+                    boolean stop = stopPct(k) > 0 && p0.qty < 0 && !Double.isNaN(p) && p >= p0.avg * (1 + stopPct(k));
                     if (stop && !liq) r.stops++;
                     if (gone || liq || stop) {
                         double px = gone ? x == null ? p0.avg : x.lastClose(x.lastIndex(), 1) : p;
@@ -299,9 +438,26 @@ public final class NeutralStudy {
                     }
                 }
             }
-            if (rebalanceHour(k, q)) {
+            boolean flatten = false;
+            if (hourMark && legStop(k) > 0 && !pos.isEmpty()) {
+                double leg = 0;
+                for (Map.Entry<String, Pos> e : pos.entrySet()) {
+                    double p = price(e.getKey(), q);
+                    if (e.getValue().qty < 0 && !Double.isNaN(p)) leg += e.getValue().qty * (p - e.getValue().ref);
+                }
+                if (leg <= -legStop(k)) {
+                    flatten = true;
+                    r.legStops++;
+                }
+            }
+            if (!flatten && hasGate(k) && !pos.isEmpty() && z.getHour() == 0 && z.getMinute() == 15 && !rebalanceHour(k, q)
+                    && gateOn(k, eligible(q - 1), q - 1)) {
+                flatten = true;
+                r.gateExits++;
+            }
+            if (rebalanceHour(k, q) || flatten) {
                 // 只用上一根已收盘的数据决定，这一根收盘价成交
-                Map<String, Double> tgt = target(k, q - 1, random);
+                Map<String, Double> tgt = flatten ? new HashMap<>() : target(k, q - 1, random);
                 if (k == Kind.BTC_MA50 && tgt.containsKey(MarketData.BTC) && pos.containsKey(MarketData.BTC)) tgt = null;
                 java.util.Set<String> all = new java.util.LinkedHashSet<>();
                 if (tgt != null) {
@@ -337,6 +493,10 @@ public final class NeutralStudy {
                     r.costPaid += c;
                     r.trades++;
                     if (Math.abs(p0.qty * p) < 1) pos.remove(s);
+                }
+                for (Map.Entry<String, Pos> e : pos.entrySet()) {
+                    double p = price(e.getKey(), q);
+                    if (!Double.isNaN(p)) e.getValue().ref = p;
                 }
             }
             if (hourMark) {
@@ -398,7 +558,7 @@ public final class NeutralStudy {
             Result r2 = run(k, 2, null, title(k) + "（成本×2）");
             String rnd = "—";
             String beat = "—";
-            if (k != Kind.BTC_HOLD && k != Kind.BTC_MA50) {
+            if (k == Kind.K1 || k == Kind.K2 || k == Kind.K3 || k == Kind.K4) {
                 double[] tot = new double[SEEDS];
                 for (int i = 0; i < SEEDS; i++) tot[i] = run(k, 1, new Random(1000 + i), "rnd").pnl;
                 double[] sorted = tot.clone();
@@ -420,10 +580,11 @@ public final class NeutralStudy {
             regs.append('\n');
             writeEquity(outDir, k, r);
         }
-        b.append("\n### 尾部风险\n\n| 方案 | 空头单币最大浮亏 U | 止损次数 | 爆仓次数 | 最差一周 U |\n|---|---:|---:|---:|---:|\n");
+        b.append("\n### 尾部风险\n\n| 方案 | 空头单币最大浮亏 U | 单币止损次数 | 腿止损次数 | 开关平仓次数 | 爆仓次数 | 最差一周 U |\n|---|---:|---:|---:|---:|---:|---:|\n");
         for (Result r : main.values()) {
             double worst = r.weekly.stream().mapToDouble(x -> x[1]).min().orElse(0);
-            b.append(String.format(Locale.ROOT, "| %s | %,.0f | %d | %d | %,.0f |%n", r.name, r.worstCoinLoss, r.stops, r.liquidations, worst));
+            b.append(String.format(Locale.ROOT, "| %s | %,.0f | %d | %d | %d | %d | %,.0f |%n", r.name, r.worstCoinLoss, r.stops, r.legStops, r.gateExits,
+                    r.liquidations, worst));
         }
         b.append("\n### 按年份（U）\n\n| 方案 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n").append(years);
         b.append("\n### 六种行情（U，按每小时盈亏归到当时的行情）\n\n| 方案 |");
@@ -431,6 +592,7 @@ public final class NeutralStudy {
         b.append("\n|---|");
         for (int g = 1; g < Regimes.NAMES.length; g++) b.append("---:|");
         b.append('\n').append(regs);
+        b.append('\n').append(gateStats());
         b.append("\n### 每周盈亏分位（U）\n\n| 方案 | 周数 | 最差 | 5% | 中位 | 95% | 最好 | 赚钱周占比 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
         for (Result r : main.values()) {
             double[] v = r.weekly.stream().mapToDouble(x -> x[1]).sorted().toArray();
