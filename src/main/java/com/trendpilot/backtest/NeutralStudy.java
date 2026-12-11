@@ -60,6 +60,8 @@ public final class NeutralStudy {
         K1_SAFE,
         /** K1 + 40% 止损，空头只取波动最高的 10 / 15 / 30 个（小资金版比较，金额按 10,000U 一条腿算，报告里折算）。 */
         K1_N10, K1_N15, K1_N30,
+        /** K1 + 单币 25% 止损 + 山寨季开关 B60（压力测试后补登记的组合）。 */
+        K1_S25B60,
         /** 参照：只多 BTC（20,000U，不调仓）。 */
         BTC_HOLD,
         /** 参照：BTC 日收盘在 50 日均线上方才持有 20,000U，否则空仓（每天 00:15 判断）。 */
@@ -80,6 +82,7 @@ public final class NeutralStudy {
             case K1_BREADTH -> "K1 + 开关 B60（≥60% 山寨在 50 日线上就停）";
             case K1_SAFE -> "K1 + 25% 止损 + 腿止损 + G28";
             case K1_N10 -> "K1 + 40% 止损，空 10 个";
+            case K1_S25B60 -> "K1 + 25% 止损 + 开关 B60";
             case K1_N15 -> "K1 + 40% 止损，空 15 个";
             case K1_N30 -> "K1 + 40% 止损，空 30 个";
             case BTC_HOLD -> "参照：一直持有 BTC 20,000U";
@@ -190,7 +193,7 @@ public final class NeutralStudy {
         List<String> longs = new ArrayList<>(), shorts = new ArrayList<>();
         if (gateOn(k, el, q)) return t;
         switch (k) {
-            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE, K1_N10, K1_N15, K1_N30 -> {
+            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE, K1_N10, K1_N15, K1_N30, K1_S25B60 -> {
                 Map<String, Double> v = new HashMap<>();
                 for (String s : el) v.put(s, vol7d(s, q));
                 int fixed = k == Kind.K1_N10 ? 10 : k == Kind.K1_N15 ? 15 : k == Kind.K1_N30 ? 30 : 0;
@@ -254,7 +257,7 @@ public final class NeutralStudy {
     static double stopPct(Kind k) {
         return switch (k) {
             case K1_STOP, K1_N10, K1_N15, K1_N30 -> 0.4;
-            case K1_STOP25, K1_SAFE -> 0.25;
+            case K1_STOP25, K1_SAFE, K1_S25B60 -> 0.25;
             default -> 0;
         };
     }
@@ -264,14 +267,14 @@ public final class NeutralStudy {
     }
 
     static boolean hasGate(Kind k) {
-        return k == Kind.K1_GATE || k == Kind.K1_GATE14 || k == Kind.K1_BREADTH || k == Kind.K1_SAFE;
+        return k == Kind.K1_GATE || k == Kind.K1_GATE14 || k == Kind.K1_BREADTH || k == Kind.K1_SAFE || k == Kind.K1_S25B60;
     }
 
     boolean gateOn(Kind k, List<String> el, int q) {
         return switch (k) {
             case K1_GATE, K1_SAFE -> altsStrong(el, q, 28);
             case K1_GATE14 -> altsStrong(el, q, 14);
-            case K1_BREADTH -> breadth50(el, q) >= 0.6;
+            case K1_BREADTH, K1_S25B60 -> breadth50(el, q) >= 0.6;
             default -> false;
         };
     }
@@ -623,7 +626,7 @@ public final class NeutralStudy {
         for (int g = 1; g < Regimes.NAMES.length; g++) b.append("---:|");
         b.append('\n').append(regs);
         b.append("\n### BTC 下跌周拆分（K1 持仓周；篮子 = 当周空头篮子平均涨跌）\n\n| 方案 | 情形 | 周数 | 占持仓周 | 合计 U | 每周均值 U | 最差一周 U | 最长连续亏损周 | 连续亏损最多 U |\n|---|---|---:|---:|---:|---:|---:|---:|---:|\n");
-        for (Kind k : List.of(Kind.K1, Kind.K1_SAFE)) {
+        for (Kind k : List.of(Kind.K1, Kind.K1_SAFE, Kind.K1_S25B60)) {
             Result r = main.get(k);
             if (r == null) continue;
             List<double[]> held = r.weekly.stream().filter(x -> !Double.isNaN(x[3])).toList();
