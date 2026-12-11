@@ -309,6 +309,80 @@ class ShortBookServiceTest {
         assertThat(store.positions(ShortBookRules.U1)).hasSize(6).allMatch(p -> "LIQUIDATED".equals(p.exitReason()));
     }
 
+    // ---------- K1 市场中性
+
+    /** 60 个老合约，第 k 个的小时波动随 k 增大；BTC 周日收盘 50,000。 */
+    void k1World(LocalDate entry) {
+        for (int k = 1; k <= 60; k++) {
+            String s = String.format("K%02dUSDT", k);
+            market.instrument(s, entry.minusDays(400));
+            market.turnover.put(s, 5_000_000.0 + k);
+            market.hourly.put(s, new double[]{0.001 * k, 10.0, 5_000_000});
+            market.flat(s, entry.minusDays(10), entry.plusDays(20), 10.0);
+        }
+        market.flat("BTCUSDT", entry.minusDays(10), entry.plusDays(20), 50_000);
+    }
+
+    @Test
+    void k1OpensOnMondayLongBtcShortTheMostVolatileFifthAndARandomBaseline() {
+        LocalDate entry = LocalDate.parse("2026-12-13");   // 周日
+        k1World(entry);
+        // 不是周一：不开
+        run(Instant.parse("2026-12-12T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1)).isEmpty();
+        var o = run(Instant.parse("2026-12-14T00:11:00Z"));
+        List<Pos> k1 = store.positions(ShortBookRules.K1);
+        assertThat(k1).hasSize(13);
+        Pos btc = k1.stream().filter(Pos::isLong).findFirst().orElseThrow();
+        assertThat(btc.symbol()).isEqualTo("BTCUSDT");
+        assertThat(btc.notional()).isEqualTo(10_000.0);
+        assertThat(btc.exitDay()).isEqualTo(entry.plusDays(7));
+        List<String> shorts = k1.stream().filter(p -> !p.isLong()).map(Pos::symbol).sorted().toList();
+        List<String> expected = new ArrayList<>();
+        for (int k = 49; k <= 60; k++) expected.add(String.format("K%02dUSDT", k));
+        assertThat(shorts).isEqualTo(expected);
+        assertThat(k1.stream().filter(p -> !p.isLong()).mapToDouble(Pos::notional).sum()).isCloseTo(10_000, within(1e-6));
+        assertThat(store.positions(ShortBookRules.K1_RANDOM)).hasSize(13);
+        assertThat(o.actions()).anyMatch(a -> a.startsWith("K1 开本周仓位"));
+        // 同一天再跑一次：不重复开（期间 08:00 有一期 BTC 资金费 0.01%，多头付）
+        market.funding("BTCUSDT", ShortBookRules.closeMs(entry) + 8 * 3_600_000L, 0.0001);
+        run(Instant.parse("2026-12-14T08:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1)).hasSize(13);
+
+        // 一周后：空头的币跌 10%、BTC 不动、BTC 多头付一期 0.01% 资金费 → 按计划平仓并开下一周
+        for (int k = 1; k <= 60; k++) market.bar(String.format("K%02dUSDT", k), entry.plusDays(7), 10, 10, 9, 9.0);
+        run(Instant.parse("2026-12-21T00:11:00Z"));
+        List<Pos> week1 = store.positions(ShortBookRules.K1).stream().filter(p -> p.entryDay().equals(entry)).toList();
+        assertThat(week1).allMatch(p -> "PLANNED".equals(p.exitReason()));
+        Pos btcClosed = week1.stream().filter(Pos::isLong).findFirst().orElseThrow();
+        assertThat(btcClosed.pnlUsdt()).isCloseTo(-10_000 * ShortBookRules.COST - 1.0, within(1e-6));
+        Pos sh = week1.stream().filter(p -> !p.isLong()).findFirst().orElseThrow();
+        assertThat(sh.pnlUsdt()).isCloseTo(sh.notional() * (-(9.0 / sh.entryPrice() - 1) - ShortBookRules.COST), within(1e-6));
+        assertThat(store.positions(ShortBookRules.K1).stream().filter(p -> p.entryDay().equals(entry.plusDays(7)))).hasSize(13);
+    }
+
+    @Test
+    void k1SkipsTheWeekWhenThePoolIsTooThin() {
+        LocalDate entry = LocalDate.parse("2026-12-13");
+        k1World(entry);
+        for (int k = 1; k <= 20; k++) market.hourly.remove(String.format("K%02dUSDT", k));   // 只剩 40 个有小时线
+        var o = run(Instant.parse("2026-12-14T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1)).isEmpty();
+        assertThat(o.problems()).anyMatch(p -> p.contains("可做池只有 40"));
+    }
+
+    @Test
+    void longLegMathAndLiquidationOnlyForShorts() {
+        assertThat(ShortBookRules.longNet(100, 110, -0.001)).isCloseTo(0.1 - 0.001 - ShortBookRules.COST, within(1e-12));
+        assertThat(ShortBookRules.longNet(100, 1, 0)).isEqualTo(-0.99 - ShortBookRules.COST);
+        assertThat(ShortBookRules.k1EntryDayFor(LocalDate.parse("2026-12-14"))).isEqualTo(LocalDate.parse("2026-12-13"));
+        assertThat(ShortBookRules.k1EntryDayFor(LocalDate.parse("2026-12-15"))).isNull();
+        List<Double> c = new ArrayList<>();
+        for (int i = 0; i < 200; i++) c.add(i % 2 == 0 ? 101.0 : 99.0);
+        assertThat(ShortBookRules.hourlyVol(c, 168)).isGreaterThan(1.9);
+        assertThat(ShortBookRules.hourlyVol(c.subList(0, 50), 168)).isNaN();
+    }
+
     // ---------- 假数据源
 
     static final class FakeMarket implements PerpMarket {
@@ -347,6 +421,29 @@ class ShortBookServiceTest {
             List<Kline> all = new ArrayList<>(bars.getOrDefault(symbol, Map.of()).values().stream()
                     .filter(k -> k.openTime() <= now).toList());
             return all.subList(Math.max(0, all.size() - limit), all.size());
+        }
+
+        final Map<String, Double> turnover = new HashMap<>();
+        /** 合约 → 小时收益振幅（每小时 ±amp 交替），价格围绕 px。 */
+        final Map<String, double[]> hourly = new HashMap<>();
+
+        @Override
+        public Map<String, Double> turnover24h() {
+            return turnover;
+        }
+
+        @Override
+        public List<Kline> hourlyKlines(String symbol, long endMs, int limit) {
+            double[] h = hourly.get(symbol);
+            if (h == null) return List.of();
+            List<Kline> out = new ArrayList<>();
+            long end = Math.min(endMs, now) / 3_600_000L * 3_600_000L;
+            for (int i = limit - 1; i >= 0; i--) {
+                long t = end - i * 3_600_000L;
+                double c = h[1] * (1 + (Math.floorMod(t / 3_600_000L, 2) == 0 ? h[0] : -h[0]));
+                out.add(new Kline(t, c, c, c, c, h[2] / 24, t + 3_599_999L));
+            }
+            return out;
         }
 
         @Override

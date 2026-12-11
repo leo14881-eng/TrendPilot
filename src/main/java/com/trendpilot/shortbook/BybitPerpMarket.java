@@ -41,4 +41,14 @@ public class BybitPerpMarket implements PerpMarket {
     public List<FundingRate> funding(String symbol, long startMs, long endMs) {
         return client().fundingHistory(symbol, startMs, endMs);
     }
+
+    @Override
+    public java.util.Map<String, Double> turnover24h() {
+        return client().linearTurnover24h();
+    }
+
+    @Override
+    public List<Kline> hourlyKlines(String symbol, long endMs, int limit) {
+        return client().linearHourlyKlines(symbol, endMs, limit);
+    }
 }

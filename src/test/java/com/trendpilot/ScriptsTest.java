@@ -122,7 +122,7 @@ class ScriptsTest {
         String table = sh.substring(sh.indexOf("echo \"| 账本 |"), sh.indexOf("v1_line\n    echo"));
         assertThat(table).contains("| 账本 | 方向 | 持仓 |").contains("| 合计 U | 净值最大回撤% |")
                 .contains("|---|---|---:|---:|---:|---:|---:|---:|---:|")
-                .contains("for sb in U1 U1R N3 N3R; do short_book \"$sb\"; done")
+                .contains("for sb in U1 U1R N3 N3R K1 K1R; do short_book \"$sb\"; done")
                 .contains("book V2 position").contains("book V2D15 v2d_position").contains("book V3 v3_position")
                 .contains("book \"$vname\" \"$vtable\" \"$vstart\"")
                 .doesNotContain("book V1 ");
@@ -133,7 +133,7 @@ class ScriptsTest {
         assertThat(row).contains("| $1 | 多 |");
         assertThat(row.chars().filter(ch -> ch == '|').count()).isEqualTo(10);
         String shortRow = sh.substring(sh.indexOf("echo \"| $b |"), sh.indexOf('\n', sh.indexOf("echo \"| $b |")));
-        assertThat(shortRow).contains("| $b | 空 |");
+        assertThat(shortRow).contains("| $b | $dir |");
         assertThat(shortRow.chars().filter(ch -> ch == '|').count()).isEqualTo(10);
         String shortSql = sh.substring(sh.indexOf("# short-dd-sql-begin"), sh.indexOf("# short-dd-sql-end"));
         assertThat(shortSql).doesNotContainPattern("(?i)\\b(INSERT|UPDATE|DELETE|DROP|ALTER)\\b");

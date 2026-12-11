@@ -77,7 +77,9 @@ short_book() {  # short_book <账本>
     u=$(num "$(q "SELECT ROUND(IFNULL(SUM(mark_net), 0), 2) FROM short_book_position WHERE book = '$b' AND status = 'OPEN';")")
     t=$(awk -v a="$r" -v b="$u" 'BEGIN{if (a=="?"||b=="?") print "?"; else printf "%.2f", a+b}')
     d=$(num "$(q "${SHORT_DD_SQL//__BOOK__/$b}")")
-    echo "| $b | 空 | $n | $o | $c | $r | $u | $t | $d |"
+    local dir=空
+    case "$b" in K1*) dir=多空 ;; esac
+    echo "| $b | $dir | $n | $o | $c | $r | $u | $t | $d |"
 }
 
 # V1 是不可执行的观察样本（规则说明第 11 节：没有数量上限，每笔名义 1,000U），不放进账本表，单独一行
@@ -119,9 +121,9 @@ summary() {
         [ -n "$vname" ] && book "$vname" "$vtable" "$vstart"
     done <<< "$variants"
     book V3 v3_position
-    for sb in U1 U1R N3 N3R; do short_book "$sb"; done
+    for sb in U1 U1R N3 N3R K1 K1R; do short_book "$sb"; done
     echo
-    echo "- 方向：多 = 现货买入；空 = 影子做空账本（U1 解锁前做空、N3 做空新上线永续，U1R / N3R 是各自的随机基准；纯影子，不接真钱）"
+    echo "- 方向：多 = 现货买入；空 = 影子做空账本（U1 解锁前做空、N3 做空新上线永续，U1R / N3R 是各自的随机基准；多空 = K1 市场中性，多 BTC / 空高波动山寨，K1R 是随机基准；纯影子，不接真钱）"
     echo "- 净值最大回撤%：按 20,000U 资金、含浮亏，从各账本自己的起点（变体 = 上线时间）算，和线上 25% 停开新仓同一口径；25% 停开新仓只对影子变体（V5、V6…）生效"
     v1_line
     echo

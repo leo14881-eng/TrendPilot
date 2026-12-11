@@ -33,7 +33,27 @@ public final class ShortBookRules {
     public static final String N3_RANDOM = "N3R";
     /** 主账本 → 随机基准账本（同样数量、同样持有期、随机挑币）。 */
     public static final Map<String, String> RANDOM_OF = Map.of(U1, U1_RANDOM, N3, N3_RANDOM);
-    public static final List<String> BOOKS = List.of(U1, U1_RANDOM, N3, N3_RANDOM);
+    /** K1 市场中性（2026-12-11）：多 BTC 永续 / 空 7 天波动最高的 20% 山寨永续，每周一调仓；K1R = 空头篮子换成随机挑的同样数量。 */
+    public static final String K1 = "K1";
+    public static final String K1_RANDOM = "K1R";
+    public static final List<String> BOOKS = List.of(U1, U1_RANDOM, N3, N3_RANDOM, K1, K1_RANDOM);
+
+    /** K1 每条腿的名义（多空各 10,000U，合计 = 资金 20,000U，1 倍）。 */
+    public static final double K1_LEG = 10_000;
+    /** 可做池：前一天（UTC）成交额前 100 的 USDT 永续。 */
+    public static final int K1_POOL = 100;
+    /** 预筛：按 24h 成交额先取前 150，再用小时线算准确的前一天成交额。 */
+    public static final int K1_PREFILTER = 150;
+    public static final double K1_MIN_TURNOVER = 3_000_000;
+    public static final int K1_MIN_AGE_DAYS = 30;
+    public static final double K1_SHORT_FRAC = 0.2;
+    /** 至少这么多币有 7 天波动数据才开这一周（否则缺数据不动作）。 */
+    public static final int K1_MIN_ELIGIBLE = 50;
+    public static final int K1_HOLD_DAYS = 7;
+    public static final String K1_LONG = "BTCUSDT";
+    /** 稳定币、黄金等不算山寨（只用于 K1 空头篮子）。 */
+    public static final java.util.Set<String> K1_EXCLUDED_BASES = java.util.Set.of("USDC", "USDE", "FDUSD", "DAI", "TUSD", "USDD",
+            "PYUSD", "RLUSD", "USD1", "USDP", "BUSD", "XAUT", "PAXG", "EUR", "USTC");
 
     public static final double CAPITAL = 20_000;
     public static final double NOTIONAL = 1_000;
@@ -86,6 +106,35 @@ public final class ShortBookRules {
     public static double shortNet(double entry, double exit, double fundingFrac) {
         double r = exit / entry - 1;
         return Math.max(-r + fundingFrac - COST, -1.0);
+    }
+
+    /** 1 倍多单的净收益率（占名义）：价格收益 + 资金费（多头付为负）− 往返成本，封顶 −100%。 */
+    public static double longNet(double entry, double exit, double fundingFrac) {
+        double r = exit / entry - 1;
+        return Math.max(r + fundingFrac - COST, -1.0);
+    }
+
+    /** K1 开仓日：每周日（UTC）收盘 = 周一 00:00。今天（UTC）是周一时返回昨天，否则 null。 */
+    public static LocalDate k1EntryDayFor(LocalDate today) {
+        return today.getDayOfWeek() == java.time.DayOfWeek.MONDAY ? today.minusDays(1) : null;
+    }
+
+    /** 小时收益率的标准差（%）；有效收益少于一半返回 NaN。closes 升序。 */
+    public static double hourlyVol(List<Double> closes, int hours) {
+        int n = closes.size();
+        double sum = 0, sum2 = 0;
+        int k = 0;
+        for (int i = Math.max(1, n - hours); i < n; i++) {
+            double a = closes.get(i - 1), b = closes.get(i);
+            if (!(a > 0) || !(b > 0)) continue;
+            double r = (b / a - 1) * 100;
+            sum += r;
+            sum2 += r * r;
+            k++;
+        }
+        if (k < hours / 2) return Double.NaN;
+        double m = sum / k;
+        return Math.sqrt(Math.max(0, sum2 / k - m * m));
     }
 
     public static boolean liquidated(double entry, double high) {

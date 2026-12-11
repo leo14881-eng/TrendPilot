@@ -19,9 +19,14 @@ public class ShortBookStore {
     public record Pos(long id, String book, String eventKey, String symbol, Long pairId, LocalDate entryDay, LocalDate exitDay,
                       double entryPrice, double notional, double qty, String openedAt, double fundingUsdt, int fundingCount,
                       long fundingUntilMs, Double maxHigh, Double markPrice, double markNet, String status, Double exitPrice,
-                      String exitReason, Double pnlUsdt, String closedAt, String detail) {
+                      String exitReason, Double pnlUsdt, String closedAt, String detail, String side) {
         public boolean open() {
             return "OPEN".equals(status);
+        }
+
+        /** K1 的 BTC 多头腿；其余都是空单。 */
+        public boolean isLong() {
+            return "LONG".equals(side);
         }
     }
 
@@ -74,7 +79,8 @@ public class ShortBookStore {
 
     private static final String POS_COLS = """
             id, book, event_key, symbol, pair_id, entry_day, exit_day, entry_price, notional, qty, opened_at, funding_usdt,
-            funding_count, funding_until_ms, max_high, mark_price, mark_net, status, exit_price, exit_reason, pnl_usdt, closed_at, detail
+            funding_count, funding_until_ms, max_high, mark_price, mark_net, status, exit_price, exit_reason, pnl_usdt, closed_at, detail,
+            side
             """;
 
     private static Pos pos(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -91,7 +97,7 @@ public class ShortBookStore {
         return new Pos(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), pairId, LocalDate.parse(rs.getString(6)),
                 LocalDate.parse(rs.getString(7)), rs.getDouble(8), rs.getDouble(9), rs.getDouble(10), rs.getString(11),
                 rs.getDouble(12), rs.getInt(13), rs.getLong(14), maxHigh, mark, rs.getDouble(17), rs.getString(18), exit,
-                rs.getString(20), pnl, rs.getString(22), rs.getString(23));
+                rs.getString(20), pnl, rs.getString(22), rs.getString(23), rs.getString(24));
     }
 
     public List<Pos> open() {
@@ -117,18 +123,23 @@ public class ShortBookStore {
     @Transactional
     public long openPosition(String book, String eventKey, String symbol, Long pairId, LocalDate entryDay, LocalDate exitDay,
                              double entryPrice, Instant now, String detail) {
-        double notional = ShortBookRules.NOTIONAL;
+        return openPosition(book, eventKey, symbol, pairId, entryDay, exitDay, entryPrice, ShortBookRules.NOTIONAL, "SHORT", now, detail);
+    }
+
+    @Transactional
+    public long openPosition(String book, String eventKey, String symbol, Long pairId, LocalDate entryDay, LocalDate exitDay,
+                             double entryPrice, double notional, String side, Instant now, String detail) {
         jdbc.sql("""
                 INSERT INTO short_book_position(book, event_key, symbol, pair_id, entry_day, exit_day, entry_price, notional, qty,
-                    opened_at, funding_until_ms, status, mark_price, mark_net, marked_at, detail)
-                VALUES (:b, :k, :s, :p, :ed, :xd, :px, :n, :q, :t, :fu, 'OPEN', :px, :mn, :t, :d)
-                """).param("b", book).param("k", eventKey).param("s", symbol).param("p", pairId)
+                    opened_at, funding_until_ms, status, mark_price, mark_net, marked_at, detail, side)
+                VALUES (:b, :k, :s, :p, :ed, :xd, :px, :n, :q, :t, :fu, 'OPEN', :px, :mn, :t, :d, :side)
+                """).param("side", side).param("b", book).param("k", eventKey).param("s", symbol).param("p", pairId)
                 .param("ed", entryDay.toString()).param("xd", exitDay.toString()).param("px", entryPrice).param("n", notional)
                 .param("q", notional / entryPrice).param("t", now.toString()).param("fu", ShortBookRules.closeMs(entryDay))
                 .param("mn", -ShortBookRules.COST * notional).param("d", detail).update();
         long id = jdbc.sql("SELECT last_insert_rowid()").query(Long.class).single();
-        event(book, now, "OPEN", symbol, notional, String.format(java.util.Locale.ROOT, "%s 开空 %.8g（%s 收盘），计划 %s 收盘平仓；%s",
-                eventKey, entryPrice, entryDay, exitDay, detail == null ? "" : detail));
+        event(book, now, "OPEN", symbol, notional, String.format(java.util.Locale.ROOT, "%s 开%s %.8g（%s 收盘），计划 %s 收盘平仓；%s",
+                eventKey, "LONG".equals(side) ? "多" : "空", entryPrice, entryDay, exitDay, detail == null ? "" : detail));
         return id;
     }
 

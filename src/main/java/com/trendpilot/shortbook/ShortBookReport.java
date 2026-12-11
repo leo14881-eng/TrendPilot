@@ -22,7 +22,13 @@ public class ShortBookReport implements DailySummarySection {
             ShortBookRules.U1, "U1 解锁前 7 天做空",
             ShortBookRules.U1_RANDOM, "U1R 随机基准（同样数量、同样持有期、随机挑币）",
             ShortBookRules.N3, "N3 做空 Bybit 新上线永续（事后补加的假设，只做前向验证）",
-            ShortBookRules.N3_RANDOM, "N3R 随机基准（同样数量、同样持有期、随机挑老合约）");
+            ShortBookRules.N3_RANDOM, "N3R 随机基准（同样数量、同样持有期、随机挑老合约）",
+            ShortBookRules.K1, "K1 市场中性：多 BTC / 空高波动山寨（每周一调仓，2026-12-11 起）",
+            ShortBookRules.K1_RANDOM, "K1R 随机基准（多 BTC / 空随机山寨，同样数量）");
+
+    static String direction(String book) {
+        return book.startsWith("K1") ? "多空" : "空";
+    }
 
     private final ShortBookStore store;
 
@@ -59,8 +65,8 @@ public class ShortBookReport implements DailySummarySection {
     }
 
     static String line(Stats s) {
-        return String.format(Locale.ROOT, "%s（方向：空）：持仓 %d，已平 %d（爆仓 %d），合计 %+.2f U（已实现 %+.2f / 未实现 %+.2f），每笔均值 %s%s",
-                LABEL.get(s.book()), s.open(), s.closed(), s.liquidated(), s.total(), s.realized(), s.unrealized(),
+        return String.format(Locale.ROOT, "%s（方向：%s）：持仓 %d，已平 %d（爆仓 %d），合计 %+.2f U（已实现 %+.2f / 未实现 %+.2f），每笔均值 %s%s",
+                LABEL.get(s.book()), direction(s.book()), s.open(), s.closed(), s.liquidated(), s.total(), s.realized(), s.unrealized(),
                 Double.isNaN(s.perTradeMean()) ? "-" : String.format(Locale.ROOT, "%+.2f%%", s.perTradeMean() * 100),
                 "STOPPED".equals(s.status()) ? "，已停开新仓" : "");
     }
@@ -87,10 +93,11 @@ public class ShortBookReport implements DailySummarySection {
     @Override
     public List<String> brief(Instant now) {
         List<String> b = new ArrayList<>();
-        b.add("🩳 影子做空账本（方向：空，不接真钱）");
+        b.add("🩳 影子做空账本（U1/N3 方向：空；K1 多空中性；不接真钱）");
         b.add("解锁前做空 " + shortLine(stats(ShortBookRules.U1)) + "｜随机基准 " + shortLine(stats(ShortBookRules.U1_RANDOM)));
         b.add("新永续做空（事后补加的假设，只做前向验证）" + shortLine(stats(ShortBookRules.N3)) + "｜随机基准 "
                 + shortLine(stats(ShortBookRules.N3_RANDOM)));
+        b.add("市场中性（多 BTC / 空高波动山寨）" + shortLine(stats(ShortBookRules.K1)) + "｜随机基准 " + shortLine(stats(ShortBookRules.K1_RANDOM)));
         List<Unlock> up = upcomingU1(now);
         b.add("未来 7 天符合 U1 条件的解锁：" + (up.isEmpty() ? "无" : up.stream().map(ShortBookReport::unlockText).collect(Collectors.joining("，"))));
         return b;
@@ -99,10 +106,11 @@ public class ShortBookReport implements DailySummarySection {
     @Override
     public List<String> full(Instant now) {
         List<String> f = new ArrayList<>();
-        f.add("## 影子做空账本（方向：空，不接真钱）");
+        f.add("## 影子做空账本（U1/N3 方向：空；K1 多空中性；不接真钱）");
         f.add("");
         f.add("规则见 docs/规则说明.md 第 19 节：每笔名义 1,000U、1 倍，资金费逐期计入，往返成本 0.31%，价格翻倍按爆仓记账；"
-                + "净值回撤 > 25% 停开新仓。评估到约 2027-03-01，和同一账本里的随机基准比每笔均值。");
+                + "净值回撤 > 25% 停开新仓。评估到约 2027-03-01，和同一账本里的随机基准比每笔均值。"
+                + "K1（2026-12-11 起）：每周一多 BTC 10,000U / 空 7 天波动最高的 20% 山寨合计 10,000U，周日收盘开、下周日收盘平；和 K1R 比每周合计。");
         f.add("");
         for (String book : ShortBookRules.BOOKS) {
             f.add("- " + line(stats(book)));
@@ -112,8 +120,8 @@ public class ShortBookReport implements DailySummarySection {
         for (String book : ShortBookRules.BOOKS) {
             for (Pos p : store.positions(book)) {
                 if (!p.open()) continue;
-                f.add(String.format(Locale.ROOT, "- %s %s 开 %s 收盘 %.8g → 计划 %s 收盘平；现价 %s，资金费 %+.2f U（%d 期），浮动 %+.2f U",
-                        book, p.symbol(), p.entryDay(), p.entryPrice(), p.exitDay(),
+                f.add(String.format(Locale.ROOT, "- %s %s%s 开 %s 收盘 %.8g → 计划 %s 收盘平；现价 %s，资金费 %+.2f U（%d 期），浮动 %+.2f U",
+                        book, p.isLong() ? "多 " : "", p.symbol(), p.entryDay(), p.entryPrice(), p.exitDay(),
                         p.markPrice() == null ? "-" : String.format(Locale.ROOT, "%.8g", p.markPrice()), p.fundingUsdt(),
                         p.fundingCount(), p.markNet()));
             }

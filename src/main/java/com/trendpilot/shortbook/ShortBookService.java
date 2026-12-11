@@ -115,6 +115,7 @@ public class ShortBookService {
             enterU1(today, now, unlockOk, actions, problems);
             enterN3(today, now, actions, problems);
             fillMissingBaselines(today, now, actions, problems);
+            enterK1(today, now, actions, problems);
         } else {
             noData(ShortBookRules.U1, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
             noData(ShortBookRules.N3, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
@@ -238,7 +239,7 @@ public class ShortBookService {
             if (k.openTime() == startMs(p.exitDay())) exitBar = k;
             last = k;
         }
-        if (maxHigh != null && ShortBookRules.liquidated(p.entryPrice(), maxHigh)) {
+        if (!p.isLong() && maxHigh != null && ShortBookRules.liquidated(p.entryPrice(), maxHigh)) {
             double px = p.entryPrice() * ShortBookRules.LIQUIDATION_MULT;
             store.mark(p.id(), maxHigh, px, -p.notional(), now);
             store.close(p, px, "LIQUIDATED", -p.notional(), now,
@@ -259,7 +260,7 @@ public class ShortBookService {
                 int n = 0;
                 for (FundingRate f : market.funding(p.symbol(), fundedUntil, until - 1)) {
                     if (f.timeMs() < fundedUntil || f.timeMs() >= until) continue;
-                    sum += f.rate() * p.notional();
+                    sum += (p.isLong() ? -1 : 1) * f.rate() * p.notional();   // 正费率多付空收
                     n++;
                 }
                 store.addFunding(p, sum, n, until, now);
@@ -279,19 +280,24 @@ public class ShortBookService {
                 problems.add(p.book() + " " + p.symbol() + " 资金费没取全，暂不平仓");
                 return;
             }
-            double pnl = ShortBookRules.shortNet(p.entryPrice(), exitBar.close(), funding / p.notional()) * p.notional();
+            double pnl = net(p, exitBar.close(), funding);
             store.mark(p.id(), maxHigh, exitBar.close(), pnl, now);
             store.close(p, exitBar.close(), "PLANNED", pnl, now, fundingComplete ? null : "资金费只计到 " + Instant.ofEpochMilli(fundedUntil));
             actions.add(String.format(Locale.ROOT, "%s %s 平仓 %+.2f U", p.book(), p.symbol(), pnl));
             return;
         }
         if (last == null) return;   // 开仓后的第一根日线还没出来
-        double net = ShortBookRules.shortNet(p.entryPrice(), last.close(), funding / p.notional()) * p.notional();
-        store.mark(p.id(), maxHigh, last.close(), net, now);
+        store.mark(p.id(), maxHigh, last.close(), net(p, last.close(), funding), now);
+    }
+
+    static double net(Pos p, double price, double funding) {
+        double f = funding / p.notional();
+        return (p.isLong() ? ShortBookRules.longNet(p.entryPrice(), price, f) : ShortBookRules.shortNet(p.entryPrice(), price, f))
+                * p.notional();
     }
 
     private void checkDrawdown(Instant now, List<String> actions, Alerts a) {
-        for (String book : List.of(ShortBookRules.U1, ShortBookRules.N3)) {
+        for (String book : List.of(ShortBookRules.U1, ShortBookRules.N3, ShortBookRules.K1)) {
             var st = store.state(book).orElse(null);
             if (st == null) continue;
             double nav = CAPITAL + store.realized(book) + store.unrealized(book);
@@ -456,5 +462,114 @@ public class ShortBookService {
             return;
         }
         throw new ShortBookDataException("候选 " + pool.size() + " 个，前 " + RANDOM_TRIES + " 个都取不到开仓日收盘价");
+    }
+
+    // ---------- K1 市场中性（2026-12-11）
+
+    /** 一个候选合约在开仓时刻（周日收盘）之前的数据：前一天成交额、7 天小时波动、收盘价。 */
+    record K1Coin(String symbol, double turnover, double vol, double close) {
+    }
+
+    /**
+     * 每周一（UTC）用周日收盘之前的小时线选币：Bybit USDT 永续里前一天成交额前 100（≥ 3M U、上线满 30 天、不是 BTC/ETH/稳定币/黄金），
+     * 7 天小时收益波动最高的 20% 各开 1 倍空单（合计 10,000U），同时开 BTCUSDT 多单 10,000U，周日收盘开、下周日收盘平。
+     * K1R 同一时刻开同样结构，空头篮子换成可做池里随机挑的同样数量（固定种子）。数据不够就这一周不开。
+     */
+    private void enterK1(LocalDate today, Instant now, List<String> actions, List<String> problems) {
+        LocalDate entry = ShortBookRules.k1EntryDayFor(today);
+        if (entry == null || !active(ShortBookRules.K1)) return;
+        String week = "W:" + entry + ":";
+        if (store.exists(ShortBookRules.K1, week + ShortBookRules.K1_LONG) && store.exists(ShortBookRules.K1_RANDOM, week + ShortBookRules.K1_LONG)) {
+            return;
+        }
+        long close = closeMs(entry);
+        if (now.toEpochMilli() < close) return;
+        try {
+            List<K1Coin> el = k1Eligible(entry, problems);
+            if (el == null) return;
+            Double btc = closeOf(ShortBookRules.K1_LONG, entry, now, 3);
+            if (btc == null) {
+                problems.add("K1 缺 BTCUSDT " + entry + " 收盘价，下一轮再试");
+                return;
+            }
+            int n = Math.max(1, (int) Math.round(el.size() * ShortBookRules.K1_SHORT_FRAC));
+            List<K1Coin> byVol = new ArrayList<>(el);
+            byVol.sort(Comparator.comparingDouble(K1Coin::vol).reversed());
+            List<K1Coin> shorts = byVol.subList(0, n);
+            List<K1Coin> pool = new ArrayList<>(el);
+            pool.sort(Comparator.comparing(K1Coin::symbol));
+            Collections.shuffle(pool, new Random(seed("K1R:" + entry)));
+            List<K1Coin> random = pool.subList(0, n);
+            LocalDate exit = entry.plusDays(ShortBookRules.K1_HOLD_DAYS);
+            openK1(ShortBookRules.K1, week, shorts, btc, entry, exit, now, el.size(), actions);
+            openK1(ShortBookRules.K1_RANDOM, week, random, btc, entry, exit, now, el.size(), actions);
+        } catch (RuntimeException e) {
+            problems.add("K1 " + entry + "：" + e.getMessage());
+            noData(ShortBookRules.K1, today, now, "K1 本周选币数据没取全：" + e.getMessage());
+        }
+    }
+
+    private void openK1(String book, String week, List<K1Coin> shorts, double btc, LocalDate entry, LocalDate exit, Instant now,
+                        int poolSize, List<String> actions) {
+        double each = ShortBookRules.K1_LEG / shorts.size();
+        int opened = 0;
+        for (K1Coin c : shorts) {
+            if (store.exists(book, week + c.symbol())) continue;
+            store.openPosition(book, week + c.symbol(), c.symbol(), null, entry, exit, c.close(), each, "SHORT", now,
+                    String.format(Locale.ROOT, "%s 空头腿：7 天小时波动 %.2f%%，前一天成交额 %.0f 万 U（可做池 %d 个）", book, c.vol(),
+                            c.turnover() / 10_000, poolSize));
+            opened++;
+        }
+        // BTC 多头腿最后开：前面中途失败时下一轮会补齐（已开的跳过）
+        if (!store.exists(book, week + ShortBookRules.K1_LONG)) {
+            store.openPosition(book, week + ShortBookRules.K1_LONG, ShortBookRules.K1_LONG, null, entry, exit, btc, ShortBookRules.K1_LEG,
+                    "LONG", now, book + " 多头腿 BTCUSDT");
+            opened++;
+        }
+        if (opened > 0) actions.add(String.format(Locale.ROOT, "%s 开本周仓位：多 BTC %.0f U，空 %d 个山寨各 %.0f U（%s 收盘 → %s 收盘）", book,
+                ShortBookRules.K1_LEG, shorts.size(), each, entry, exit));
+    }
+
+    /** K1 可做池（按前一天成交额排序的前 100，再过滤）；数据不够返回 null 并记 NO_DATA。 */
+    List<K1Coin> k1Eligible(LocalDate entry, List<String> problems) {
+        long close = closeMs(entry);
+        long minLaunch = startMs(entry.minusDays(ShortBookRules.K1_MIN_AGE_DAYS));
+        Map<String, Double> t24 = market.turnover24h();
+        List<String> pre = store.instruments().stream()
+                .filter(i -> "Trading".equals(i.status()) && i.symbol().endsWith("USDT") && !ShortBookRules.excludedBase(i.symbol())
+                        && !ShortBookRules.K1_EXCLUDED_BASES.contains(tokenOf(i)) && i.launchMs() <= minLaunch)
+                .map(Instrument::symbol)
+                .sorted(Comparator.comparingDouble((String x) -> -t24.getOrDefault(x, 0.0)))
+                .limit(ShortBookRules.K1_PREFILTER).toList();
+        List<K1Coin> coins = new ArrayList<>();
+        int fails = 0;
+        for (String sym : pre) {
+            try {
+                List<Kline> bars = market.hourlyKlines(sym, close - Duration.ofHours(1).toMillis(), 200).stream()
+                        .filter(k -> k.openTime() < close).toList();
+                if (bars.isEmpty() || bars.get(bars.size() - 1).openTime() != close - Duration.ofHours(1).toMillis()) continue;
+                double turnover = 0;
+                List<Double> closes = new ArrayList<>();
+                for (Kline k : bars) {
+                    if (k.openTime() >= close - Duration.ofHours(24).toMillis()) turnover += k.quoteVolume();
+                    if (k.openTime() >= close - Duration.ofHours(169).toMillis()) closes.add(k.close());
+                }
+                coins.add(new K1Coin(sym, turnover, ShortBookRules.hourlyVol(closes, 168), bars.get(bars.size() - 1).close()));
+            } catch (RuntimeException e) {
+                fails++;
+            }
+        }
+        if (fails > pre.size() / 10) {
+            problems.add("K1 小时线有 " + fails + " 个没取到，下一轮再试");
+            return null;
+        }
+        coins.sort(Comparator.comparingDouble((K1Coin c) -> -c.turnover()));
+        List<K1Coin> el = coins.subList(0, Math.min(ShortBookRules.K1_POOL, coins.size())).stream()
+                .filter(c -> c.turnover() >= ShortBookRules.K1_MIN_TURNOVER && !Double.isNaN(c.vol()) && c.close() > 0).toList();
+        if (el.size() < ShortBookRules.K1_MIN_ELIGIBLE) {
+            problems.add("K1 可做池只有 " + el.size() + " 个（< " + ShortBookRules.K1_MIN_ELIGIBLE + "），本周不开");
+            return null;
+        }
+        return el;
     }
 }

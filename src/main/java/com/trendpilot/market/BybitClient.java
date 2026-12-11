@@ -174,6 +174,31 @@ public class BybitClient implements MarketDataSource {
         return Kline.validOnly(out, "Bybit linear " + symbol + " 1d");
     }
 
+    /** USDT 永续 24h 成交额（linear tickers，一次请求）：合约 → turnover24h（U）。 */
+    public java.util.Map<String, Double> linearTurnover24h() {
+        JsonNode result = call(() -> http.get().uri("/v5/market/tickers?category=linear"), "linear tickers");
+        java.util.Map<String, Double> out = new java.util.HashMap<>();
+        for (JsonNode t : result.path("list")) out.put(t.path("symbol").asText(), t.path("turnover24h").asDouble());
+        if (out.isEmpty()) throw new MarketDataException("Bybit linear tickers 为空");
+        return out;
+    }
+
+    /** USDT 永续小时线（升序），开盘时间不晚于 endMs，最多 limit 根（≤ 1000）。 */
+    public List<Kline> linearHourlyKlines(String symbol, long endMs, int limit) {
+        int l = Math.max(1, Math.min(limit, 1000));
+        JsonNode result = call(() -> http.get().uri("/v5/market/kline?category=linear&symbol={s}&interval=60&end={e}&limit={l}",
+                symbol, endMs, l), "linear kline 1h " + symbol);
+        long ms = intervalMs("1h");
+        List<Kline> out = new ArrayList<>();
+        for (JsonNode k : result.path("list")) {
+            long open = k.get(0).asLong();
+            out.add(new Kline(open, k.get(1).asDouble(), k.get(2).asDouble(), k.get(3).asDouble(), k.get(4).asDouble(),
+                    k.get(6).asDouble(), open + ms - 1));
+        }
+        out.sort((a, b) -> Long.compare(a.openTime(), b.openTime()));
+        return Kline.validOnly(out, "Bybit linear " + symbol + " 1h");
+    }
+
     /** 公开资金费历史，时间在 [startMs, endMs] 内，升序；按页（每页 200）向前翻，最多 10 页。 */
     public List<FundingRate> fundingHistory(String symbol, long startMs, long endMs) {
         List<FundingRate> out = new ArrayList<>();
