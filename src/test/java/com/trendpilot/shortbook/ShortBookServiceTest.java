@@ -318,7 +318,7 @@ class ShortBookServiceTest {
             market.instrument(s, entry.minusDays(400));
             market.turnover.put(s, 5_000_000.0 + k);
             market.hourly.put(s, new double[]{0.001 * k, 10.0, 5_000_000});
-            market.flat(s, entry.minusDays(10), entry.plusDays(20), 10.0);
+            market.flat(s, entry.minusDays(70), entry.plusDays(20), 10.0);
         }
         market.flat("BTCUSDT", entry.minusDays(10), entry.plusDays(20), 50_000);
     }
@@ -359,6 +359,41 @@ class ShortBookServiceTest {
         Pos sh = week1.stream().filter(p -> !p.isLong()).findFirst().orElseThrow();
         assertThat(sh.pnlUsdt()).isCloseTo(sh.notional() * (-(9.0 / sh.entryPrice() - 1) - ShortBookRules.COST), within(1e-6));
         assertThat(store.positions(ShortBookRules.K1).stream().filter(p -> p.entryDay().equals(entry.plusDays(7)))).hasSize(13);
+    }
+
+    @Test
+    void k1ShortsStopAtPlus25PercentInsteadOfRidingToLiquidation() {
+        LocalDate entry = LocalDate.parse("2026-12-13");
+        k1World(entry);
+        run(Instant.parse("2026-12-14T00:11:00Z"));
+        Pos sh = store.positions(ShortBookRules.K1).stream().filter(p -> !p.isLong()).findFirst().orElseThrow();
+        double e = sh.entryPrice();
+        market.bar(sh.symbol(), entry.plusDays(2), e, e * 2.5, e, e * 2.2);   // 当天最高涨到 2.5 倍
+        run(Instant.parse("2026-12-16T00:11:00Z"));
+        Pos after = store.position(sh.id()).orElseThrow();
+        assertThat(after.exitReason()).isEqualTo("STOPPED");
+        assertThat(after.exitPrice()).isCloseTo(e * 1.25, within(1e-9));
+        assertThat(after.pnlUsdt()).isCloseTo(sh.notional() * (-0.25 - ShortBookRules.COST), within(1e-6));
+        // BTC 多头腿不受影响
+        assertThat(store.positions(ShortBookRules.K1).stream().filter(Pos::isLong).allMatch(Pos::open)).isTrue();
+    }
+
+    @Test
+    void k1AltSeasonGateClosesEverythingAndBlocksNewWeeks() {
+        LocalDate entry = LocalDate.parse("2026-12-13");
+        k1World(entry);
+        run(Instant.parse("2026-12-14T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1)).hasSize(13);
+        // 之后山寨普涨：60 个币 12-15 收盘全部站上 50 日线 → 12-16 开关打开，K1 / K1R 全部按 12-15 收盘平仓
+        for (int k = 1; k <= 60; k++) market.flat(String.format("K%02dUSDT", k), entry.plusDays(1), entry.plusDays(20), 11.0);
+        var o = run(Instant.parse("2026-12-16T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1)).allMatch(p -> "GATE".equals(p.exitReason()));
+        assertThat(store.positions(ShortBookRules.K1_RANDOM)).allMatch(p -> !p.open());
+        assertThat(o.actions()).anyMatch(a -> a.contains("山寨季开关平仓"));
+        // 下周一开关仍然打开：不开新仓
+        run(Instant.parse("2026-12-21T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1)).hasSize(13);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM short_book_event WHERE book = 'K1' AND type = 'GATE'").query(Long.class).single()).isEqualTo(3);
     }
 
     @Test

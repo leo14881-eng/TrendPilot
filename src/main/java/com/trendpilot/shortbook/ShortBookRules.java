@@ -51,6 +51,24 @@ public final class ShortBookRules {
     public static final int K1_MIN_ELIGIBLE = 50;
     public static final int K1_HOLD_DAYS = 7;
     public static final String K1_LONG = "BTCUSDT";
+    /** K1 空单单币止损：开仓后日线最高价 ≥ 开仓价 × 1.25（2026-12-11 压力测试后加入）。 */
+    public static final double K1_STOP_PCT = 0.25;
+
+    /** K1 山寨季开关 B60：可做池里日收盘在自己 50 日均线上方的山寨占比 ≥ 60% 就全部平仓、不开新仓（用户 2026-12-11"山寨季来的时候不开空"）。 */
+    public static final double K1_GATE_BREADTH = 0.6;
+
+    /** 收盘在 50 日收盘均线上方（升序日收盘，最后一个是最新已收盘日）；不足 40 天返回 null。 */
+    public static Boolean aboveSma50(List<Double> closes) {
+        if (closes.size() < 40) return null;
+        int from = Math.max(0, closes.size() - 50);
+        double sum = 0;
+        for (int i = from; i < closes.size(); i++) sum += closes.get(i);
+        return closes.get(closes.size() - 1) > sum / (closes.size() - from);
+    }
+
+    public static boolean k1Book(String book) {
+        return K1.equals(book) || K1_RANDOM.equals(book);
+    }
     /** 稳定币、黄金等不算山寨（只用于 K1 空头篮子）。 */
     public static final java.util.Set<String> K1_EXCLUDED_BASES = java.util.Set.of("USDC", "USDE", "FDUSD", "DAI", "TUSD", "USDD",
             "PYUSD", "RLUSD", "USD1", "USDP", "BUSD", "XAUT", "PAXG", "EUR", "USTC");

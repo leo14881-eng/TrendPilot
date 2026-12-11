@@ -189,6 +189,12 @@ public class ShortBookStore {
                 .param("d", detail).update();
     }
 
+    /** 当天（UTC）最近一条这类事件的金额字段（K1 山寨季开关存宽度）；没有返回 null。 */
+    public Double eventAmountToday(String book, String type, LocalDate today) {
+        return jdbc.sql("SELECT amount FROM short_book_event WHERE book = :b AND type = :t AND at >= :d ORDER BY id DESC LIMIT 1")
+                .param("b", book).param("t", type).param("d", today.toString()).query(Double.class).optional().orElse(null);
+    }
+
     /** 同一类事件当天（UTC）是否已经记过（缺数据之类只记一次）。 */
     public boolean eventToday(String book, String type, LocalDate today) {
         return jdbc.sql("SELECT COUNT(*) FROM short_book_event WHERE book = :b AND type = :t AND at >= :d")

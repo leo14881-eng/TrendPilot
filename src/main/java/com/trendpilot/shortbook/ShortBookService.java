@@ -115,7 +115,10 @@ public class ShortBookService {
             enterU1(today, now, unlockOk, actions, problems);
             enterN3(today, now, actions, problems);
             fillMissingBaselines(today, now, actions, problems);
-            enterK1(today, now, actions, problems);
+            // 开关只在周一（要开新仓）或 K1 / K1R 有持仓时才算，省请求
+            boolean needGate = ShortBookRules.k1EntryDayFor(today) != null
+                    || store.open().stream().anyMatch(p -> ShortBookRules.k1Book(p.book()));
+            if (needGate && Boolean.FALSE.equals(k1Gate(today, now, actions, problems))) enterK1(today, now, actions, problems);
         } else {
             noData(ShortBookRules.U1, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
             noData(ShortBookRules.N3, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
@@ -233,13 +236,18 @@ public class ShortBookService {
         Double maxHigh = p.maxHigh();
         Kline exitBar = null;
         Kline last = null;
+        // K1 / K1R 空单：日线最高价碰到开仓价 × 1.25 按止损平（跳空高开按开盘价），先于爆仓线判断
+        double stop = !p.isLong() && ShortBookRules.k1Book(p.book()) ? p.entryPrice() * (1 + ShortBookRules.K1_STOP_PCT) : 0;
+        Kline stopBar = null;
         for (Kline k : bars) {
             if (k.openTime() < closeMs(p.entryDay()) || k.openTime() > startMs(p.exitDay())) continue;
             maxHigh = maxHigh == null ? k.high() : Math.max(maxHigh, k.high());
             if (k.openTime() == startMs(p.exitDay())) exitBar = k;
+            if (stopBar == null && stop > 0 && k.high() >= stop) stopBar = k;
             last = k;
         }
-        if (!p.isLong() && maxHigh != null && ShortBookRules.liquidated(p.entryPrice(), maxHigh)) {
+        if (stopBar == null) stop = 0;
+        if (!p.isLong() && stop == 0 && maxHigh != null && ShortBookRules.liquidated(p.entryPrice(), maxHigh)) {
             double px = p.entryPrice() * ShortBookRules.LIQUIDATION_MULT;
             store.mark(p.id(), maxHigh, px, -p.notional(), now);
             store.close(p, px, "LIQUIDATED", -p.notional(), now,
@@ -253,7 +261,7 @@ public class ShortBookService {
         // 资金费：[已计到, min(现在, 计划平仓时刻)) 内的每一期
         double funding = p.fundingUsdt();
         long fundedUntil = p.fundingUntilMs();
-        long until = Math.min(nowMs, exitCloseMs);
+        long until = Math.min(nowMs, stopBar != null ? Math.max(stopBar.openTime(), fundedUntil) : exitCloseMs);
         if (until > fundedUntil) {
             try {
                 double sum = 0;
@@ -269,6 +277,16 @@ public class ShortBookService {
             } catch (RuntimeException e) {
                 problems.add(p.book() + " " + p.symbol() + " 资金费本轮没取到：" + e.getMessage());
             }
+        }
+        if (stopBar != null) {
+            double fill = Math.max(stop, stopBar.open());
+            double pnl = net(p, fill, funding);
+            store.mark(p.id(), maxHigh, fill, pnl, now);
+            store.close(p, fill, "STOPPED", pnl, now,
+                    String.format(Locale.ROOT, "%s 日线最高 %.8g ≥ 开仓价 × %.2f，止损", dayOf(stopBar.openTime()), stopBar.high(),
+                            1 + ShortBookRules.K1_STOP_PCT));
+            actions.add(String.format(Locale.ROOT, "%s %s 止损 %+.2f U", p.book(), p.symbol(), pnl));
+            return;
         }
         if (nowMs >= exitCloseMs) {
             if (exitBar == null) {
@@ -571,5 +589,94 @@ public class ShortBookService {
             return null;
         }
         return el;
+    }
+
+    static final String GATE = "GATE";
+
+    /**
+     * K1 山寨季开关 B60，每个 UTC 日算一次（记一条 GATE 事件，金额 = 宽度）：可做池（24h 成交额前 100 的合格永续）里
+     * 昨天日收盘在 50 日均线上方的比例 ≥ 60% → 打开：K1 / K1R 全部按昨天收盘平仓，今天不开新仓。
+     * 取不到数据返回 null（不开新仓，已有仓位照常按规则处理）。
+     */
+    Boolean k1Gate(LocalDate today, Instant now, List<String> actions, List<String> problems) {
+        Double known = store.eventAmountToday(ShortBookRules.K1, GATE, today);
+        double breadth;
+        if (known != null) {
+            breadth = known;
+        } else {
+            try {
+                breadth = k1Breadth(today);
+            } catch (RuntimeException e) {
+                problems.add("K1 山寨季开关今天没算出来（不开新仓）：" + e.getMessage());
+                return null;
+            }
+            boolean on = breadth >= ShortBookRules.K1_GATE_BREADTH;
+            store.event(ShortBookRules.K1, now, GATE, null, breadth, String.format(Locale.ROOT, "山寨季开关 B60：%.0f%% 的山寨在 50 日线上方，%s",
+                    breadth * 100, on ? "打开（全部平仓、不开新仓）" : "关闭"));
+        }
+        boolean on = breadth >= ShortBookRules.K1_GATE_BREADTH;
+        if (on) {
+            LocalDate y = today.minusDays(1);
+            for (Pos p : store.open()) {
+                if (!ShortBookRules.k1Book(p.book())) continue;
+                try {
+                    Double px = closeOf(p.symbol(), y, now, 3);
+                    if (px == null) {
+                        problems.add(p.book() + " " + p.symbol() + " 开关平仓缺 " + y + " 收盘价，下一轮再试");
+                        continue;
+                    }
+                    double funding = p.fundingUsdt();
+                    long until = Math.min(now.toEpochMilli(), closeMs(y));
+                    if (until > p.fundingUntilMs()) {
+                        double sum = 0;
+                        int n = 0;
+                        for (FundingRate f : market.funding(p.symbol(), p.fundingUntilMs(), until - 1)) {
+                            if (f.timeMs() < p.fundingUntilMs() || f.timeMs() >= until) continue;
+                            sum += (p.isLong() ? -1 : 1) * f.rate() * p.notional();
+                            n++;
+                        }
+                        store.addFunding(p, sum, n, until, now);
+                        funding += sum;
+                    }
+                    double pnl = net(p, px, funding);
+                    store.mark(p.id(), p.maxHigh(), px, pnl, now);
+                    store.close(p, px, GATE, pnl, now, String.format(Locale.ROOT, "山寨季开关打开（宽度 %.0f%%），按 %s 收盘平仓", breadth * 100, y));
+                    actions.add(String.format(Locale.ROOT, "%s %s 山寨季开关平仓 %+.2f U", p.book(), p.symbol(), pnl));
+                } catch (RuntimeException e) {
+                    problems.add(p.book() + " " + p.symbol() + " 开关平仓：" + e.getMessage());
+                }
+            }
+        }
+        return on;
+    }
+
+    /** 可做池（合格永续按 24h 成交额前 100）里昨天收盘在 50 日均线上方的比例；有效币少于 50 个抛异常。 */
+    double k1Breadth(LocalDate today) {
+        long minLaunch = startMs(today.minusDays(ShortBookRules.K1_MIN_AGE_DAYS));
+        Map<String, Double> t24 = market.turnover24h();
+        List<String> pool = store.instruments().stream()
+                .filter(i -> "Trading".equals(i.status()) && i.symbol().endsWith("USDT") && !ShortBookRules.excludedBase(i.symbol())
+                        && !ShortBookRules.K1_EXCLUDED_BASES.contains(tokenOf(i)) && i.launchMs() <= minLaunch
+                        && t24.getOrDefault(i.symbol(), 0.0) >= ShortBookRules.K1_MIN_TURNOVER)
+                .map(Instrument::symbol)
+                .sorted(Comparator.comparingDouble((String x) -> -t24.getOrDefault(x, 0.0)))
+                .limit(ShortBookRules.K1_POOL).toList();
+        int n = 0, up = 0, fails = 0;
+        long todayStart = startMs(today);
+        for (String sym : pool) {
+            try {
+                List<Double> closes = market.dailyKlines(sym, 52).stream().filter(k -> k.openTime() < todayStart).map(Kline::close).toList();
+                Boolean a = ShortBookRules.aboveSma50(closes);
+                if (a == null) continue;
+                n++;
+                if (a) up++;
+            } catch (RuntimeException e) {
+                fails++;
+            }
+        }
+        if (fails > pool.size() / 10 || n < ShortBookRules.K1_MIN_ELIGIBLE) {
+            throw new ShortBookDataException("有效 " + n + " 个，失败 " + fails + " 个");
+        }
+        return (double) up / n;
     }
 }
