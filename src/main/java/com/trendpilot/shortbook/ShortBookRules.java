@@ -36,7 +36,9 @@ public final class ShortBookRules {
     /** K1 市场中性（2026-12-11）：多 BTC 永续 / 空 7 天波动最高的 20% 山寨永续，每周一调仓；K1R = 空头篮子换成随机挑的同样数量。 */
     public static final String K1 = "K1";
     public static final String K1_RANDOM = "K1R";
-    public static final List<String> BOOKS = List.of(U1, U1_RANDOM, N3, N3_RANDOM, K1, K1_RANDOM);
+    /** K1S（2026-12-13 用户同意并排对比）：和 K1 同样选币、同样 25% 止损，但没有山寨季开关。 */
+    public static final String K1_STOP_ONLY = "K1S";
+    public static final List<String> BOOKS = List.of(U1, U1_RANDOM, N3, N3_RANDOM, K1, K1_RANDOM, K1_STOP_ONLY);
 
     /** K1 每条腿的名义（多空各 10,000U，合计 = 资金 20,000U，1 倍）。 */
     public static final double K1_LEG = 10_000;
@@ -66,7 +68,13 @@ public final class ShortBookRules {
         return closes.get(closes.size() - 1) > sum / (closes.size() - from);
     }
 
+    /** K1 族（都有 25% 单币止损）。 */
     public static boolean k1Book(String book) {
+        return K1.equals(book) || K1_RANDOM.equals(book) || K1_STOP_ONLY.equals(book);
+    }
+
+    /** 受山寨季开关管的账本（K1S 不受）。 */
+    public static boolean gatedBook(String book) {
         return K1.equals(book) || K1_RANDOM.equals(book);
     }
     /** 稳定币、黄金等不算山寨（只用于 K1 空头篮子）。 */

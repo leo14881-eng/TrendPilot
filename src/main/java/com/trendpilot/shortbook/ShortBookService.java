@@ -117,8 +117,9 @@ public class ShortBookService {
             fillMissingBaselines(today, now, actions, problems);
             // 开关只在周一（要开新仓）或 K1 / K1R 有持仓时才算，省请求
             boolean needGate = ShortBookRules.k1EntryDayFor(today) != null
-                    || store.open().stream().anyMatch(p -> ShortBookRules.k1Book(p.book()));
-            if (needGate && Boolean.FALSE.equals(k1Gate(today, now, actions, problems))) enterK1(today, now, actions, problems);
+                    || store.open().stream().anyMatch(p -> ShortBookRules.gatedBook(p.book()));
+            Boolean gate = needGate ? k1Gate(today, now, actions, problems) : null;
+            enterK1(today, now, Boolean.FALSE.equals(gate), actions, problems);
         } else {
             noData(ShortBookRules.U1, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
             noData(ShortBookRules.N3, today, now, "Bybit 永续合约列表今天没取到，不开新仓");
@@ -315,7 +316,7 @@ public class ShortBookService {
     }
 
     private void checkDrawdown(Instant now, List<String> actions, Alerts a) {
-        for (String book : List.of(ShortBookRules.U1, ShortBookRules.N3, ShortBookRules.K1)) {
+        for (String book : List.of(ShortBookRules.U1, ShortBookRules.N3, ShortBookRules.K1, ShortBookRules.K1_STOP_ONLY)) {
             var st = store.state(book).orElse(null);
             if (st == null) continue;
             double nav = CAPITAL + store.realized(book) + store.unrealized(book);
@@ -493,13 +494,14 @@ public class ShortBookService {
      * 7 天小时收益波动最高的 20% 各开 1 倍空单（合计 10,000U），同时开 BTCUSDT 多单 10,000U，周日收盘开、下周日收盘平。
      * K1R 同一时刻开同样结构，空头篮子换成可做池里随机挑的同样数量（固定种子）。数据不够就这一周不开。
      */
-    private void enterK1(LocalDate today, Instant now, List<String> actions, List<String> problems) {
+    private void enterK1(LocalDate today, Instant now, boolean gateOff, List<String> actions, List<String> problems) {
         LocalDate entry = ShortBookRules.k1EntryDayFor(today);
-        if (entry == null || !active(ShortBookRules.K1)) return;
+        if (entry == null) return;
         String week = "W:" + entry + ":";
-        if (store.exists(ShortBookRules.K1, week + ShortBookRules.K1_LONG) && store.exists(ShortBookRules.K1_RANDOM, week + ShortBookRules.K1_LONG)) {
-            return;
-        }
+        boolean wantGated = gateOff && active(ShortBookRules.K1) && !(store.exists(ShortBookRules.K1, week + ShortBookRules.K1_LONG)
+                && store.exists(ShortBookRules.K1_RANDOM, week + ShortBookRules.K1_LONG));
+        boolean wantS = active(ShortBookRules.K1_STOP_ONLY) && !store.exists(ShortBookRules.K1_STOP_ONLY, week + ShortBookRules.K1_LONG);
+        if (!wantGated && !wantS) return;
         long close = closeMs(entry);
         if (now.toEpochMilli() < close) return;
         try {
@@ -519,8 +521,11 @@ public class ShortBookService {
             Collections.shuffle(pool, new Random(seed("K1R:" + entry)));
             List<K1Coin> random = pool.subList(0, n);
             LocalDate exit = entry.plusDays(ShortBookRules.K1_HOLD_DAYS);
-            openK1(ShortBookRules.K1, week, shorts, btc, entry, exit, now, el.size(), actions);
-            openK1(ShortBookRules.K1_RANDOM, week, random, btc, entry, exit, now, el.size(), actions);
+            if (wantS) openK1(ShortBookRules.K1_STOP_ONLY, week, shorts, btc, entry, exit, now, el.size(), actions);
+            if (wantGated) {
+                openK1(ShortBookRules.K1, week, shorts, btc, entry, exit, now, el.size(), actions);
+                openK1(ShortBookRules.K1_RANDOM, week, random, btc, entry, exit, now, el.size(), actions);
+            }
         } catch (RuntimeException e) {
             problems.add("K1 " + entry + "：" + e.getMessage());
             noData(ShortBookRules.K1, today, now, "K1 本周选币数据没取全：" + e.getMessage());
@@ -618,7 +623,7 @@ public class ShortBookService {
         if (on) {
             LocalDate y = today.minusDays(1);
             for (Pos p : store.open()) {
-                if (!ShortBookRules.k1Book(p.book())) continue;
+                if (!ShortBookRules.gatedBook(p.book())) continue;
                 try {
                     Double px = closeOf(p.symbol(), y, now, 3);
                     if (px == null) {

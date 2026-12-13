@@ -24,7 +24,8 @@ public class ShortBookReport implements DailySummarySection {
             ShortBookRules.N3, "N3 做空 Bybit 新上线永续（事后补加的假设，只做前向验证）",
             ShortBookRules.N3_RANDOM, "N3R 随机基准（同样数量、同样持有期、随机挑老合约）",
             ShortBookRules.K1, "K1 市场中性：多 BTC / 空高波动山寨（每周一调仓，2026-12-11 起）",
-            ShortBookRules.K1_RANDOM, "K1R 随机基准（多 BTC / 空随机山寨，同样数量）");
+            ShortBookRules.K1_RANDOM, "K1R 随机基准（多 BTC / 空随机山寨，同样数量）",
+            ShortBookRules.K1_STOP_ONLY, "K1S 同 K1 但没有山寨季开关（只有 25% 止损，2026-12-13 起并排对比）");
 
     static String direction(String book) {
         return book.startsWith("K1") ? "多空" : "空";
@@ -97,7 +98,8 @@ public class ShortBookReport implements DailySummarySection {
         b.add("解锁前做空 " + shortLine(stats(ShortBookRules.U1)) + "｜随机基准 " + shortLine(stats(ShortBookRules.U1_RANDOM)));
         b.add("新永续做空（事后补加的假设，只做前向验证）" + shortLine(stats(ShortBookRules.N3)) + "｜随机基准 "
                 + shortLine(stats(ShortBookRules.N3_RANDOM)));
-        b.add("市场中性（多 BTC / 空高波动山寨）" + shortLine(stats(ShortBookRules.K1)) + "｜随机基准 " + shortLine(stats(ShortBookRules.K1_RANDOM)));
+        b.add("市场中性（多 BTC / 空高波动山寨）" + shortLine(stats(ShortBookRules.K1)) + "｜随机基准 " + shortLine(stats(ShortBookRules.K1_RANDOM))
+                + "｜无开关版 " + shortLine(stats(ShortBookRules.K1_STOP_ONLY)));
         List<Unlock> up = upcomingU1(now);
         b.add("未来 7 天符合 U1 条件的解锁：" + (up.isEmpty() ? "无" : up.stream().map(ShortBookReport::unlockText).collect(Collectors.joining("，"))));
         return b;

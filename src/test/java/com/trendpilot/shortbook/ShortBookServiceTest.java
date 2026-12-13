@@ -390,9 +390,12 @@ class ShortBookServiceTest {
         assertThat(store.positions(ShortBookRules.K1)).allMatch(p -> "GATE".equals(p.exitReason()));
         assertThat(store.positions(ShortBookRules.K1_RANDOM)).allMatch(p -> !p.open());
         assertThat(o.actions()).anyMatch(a -> a.contains("山寨季开关平仓"));
-        // 下周一开关仍然打开：不开新仓
+        // K1S 没有开关：照常持有
+        assertThat(store.positions(ShortBookRules.K1_STOP_ONLY)).hasSize(13).allMatch(Pos::open);
+        // 下周一开关仍然打开：K1 不开新仓，K1S 照常平掉旧仓、开新一周
         run(Instant.parse("2026-12-21T00:11:00Z"));
         assertThat(store.positions(ShortBookRules.K1)).hasSize(13);
+        assertThat(store.positions(ShortBookRules.K1_STOP_ONLY)).hasSize(26);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM short_book_event WHERE book = 'K1' AND type = 'GATE'").query(Long.class).single()).isEqualTo(3);
     }
 

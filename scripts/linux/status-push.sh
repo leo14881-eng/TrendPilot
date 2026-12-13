@@ -121,9 +121,9 @@ summary() {
         [ -n "$vname" ] && book "$vname" "$vtable" "$vstart"
     done <<< "$variants"
     book V3 v3_position
-    for sb in U1 U1R N3 N3R K1 K1R; do short_book "$sb"; done
+    for sb in U1 U1R N3 N3R K1 K1R K1S; do short_book "$sb"; done
     echo
-    echo "- 方向：多 = 现货买入；空 = 影子做空账本（U1 解锁前做空、N3 做空新上线永续，U1R / N3R 是各自的随机基准；多空 = K1 市场中性，多 BTC / 空高波动山寨，K1R 是随机基准；纯影子，不接真钱）"
+    echo "- 方向：多 = 现货买入；空 = 影子做空账本（U1 解锁前做空、N3 做空新上线永续，U1R / N3R 是各自的随机基准；多空 = K1 市场中性，多 BTC / 空高波动山寨，K1R 是随机基准，K1S 同 K1 但没有山寨季开关；纯影子，不接真钱）"
     echo "- 净值最大回撤%：按 20,000U 资金、含浮亏，从各账本自己的起点（变体 = 上线时间）算，和线上 25% 停开新仓同一口径；25% 停开新仓只对影子变体（V5、V6…）生效"
     v1_line
     echo
