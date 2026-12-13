@@ -57,6 +57,12 @@ public final class ShortBookRules {
     public static final double K1_STOP_PCT = 0.25;
     /** 单个空头币最多 500U（本金 20,000U 的 2.5%）；逐仓 1 倍，一个币最坏亏掉自己这 500U。 */
     public static final double K1_MAX_SHORT_EACH = 500;
+    /** K1 / K1S 账本熔断（2026-12-13 用户：怕山寨季伤本金，回撤不能超过本金 50%）：从高点亏到 4,000U（本金 20%）
+     *  就全部按最新估值平仓、停 4 周，恢复时高点从当时重新算。回测 2020-22 最大回撤 8,469 → 7,168U，2022-26 利润 25,552 → 23,094U。 */
+    public static final double K1_BREAKER_U = 4_000;
+    public static final java.time.Duration K1_BREAKER_PAUSE = java.time.Duration.ofDays(28);
+    /** 硬底线：账本累计亏到本金 40%（8,000U）就全部平仓、永久停（代替 25% 停开新仓），离用户的 50% 上限留余量。 */
+    public static final double K1_HARD_STOP_U = 8_000;
 
     /** K1 山寨季开关 B60：可做池里日收盘在自己 50 日均线上方的山寨占比 ≥ 60% 就全部平仓、不开新仓（用户 2026-12-11"山寨季来的时候不开空"）。 */
     public static final double K1_GATE_BREADTH = 0.6;

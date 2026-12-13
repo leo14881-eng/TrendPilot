@@ -396,6 +396,30 @@ class ShortBookServiceTest {
     }
 
     @Test
+    void k1BreakerClosesTheBookAtA4000LossAndPausesFourWeeks() {
+        LocalDate entry = LocalDate.parse("2026-12-13");
+        k1World(entry);
+        run(Instant.parse("2026-12-14T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1_STOP_ONLY)).hasSize(13);
+        // BTC 腰斩（多头腿 6,000U −3,000）、空头的币从约 9.4 涨到 11.6（约 +23%，没到 25% 止损，12 × 500U 约 −1,350）→ 合计亏 > 4,000U
+        market.flat("BTCUSDT", entry.plusDays(2), entry.plusDays(20), 25_000);
+        for (int k = 1; k <= 60; k++) market.flat(String.format("K%02dUSDT", k), entry.plusDays(2), entry.plusDays(20), 11.6);
+        Instant trip = Instant.parse("2026-12-16T00:11:00Z");
+        var o = run(trip);
+        assertThat(store.positions(ShortBookRules.K1_STOP_ONLY)).hasSize(13).allMatch(p -> "BREAKER".equals(p.exitReason()));
+        assertThat(o.actions()).anyMatch(x -> x.contains("K1S") && x.contains("全部平仓"));
+        assertThat(service.k1Paused(ShortBookRules.K1_STOP_ONLY, trip)).isTrue();
+        // 下周一停着：K1S 不开新仓；账本仍是 ACTIVE（不是永久停）
+        run(Instant.parse("2026-12-21T00:11:00Z"));
+        assertThat(store.positions(ShortBookRules.K1_STOP_ONLY)).hasSize(13);
+        assertThat(store.state(ShortBookRules.K1_STOP_ONLY).orElseThrow().status()).isEqualTo("ACTIVE");
+        // 4 周后恢复
+        assertThat(service.k1Paused(ShortBookRules.K1_STOP_ONLY, trip.plus(java.time.Duration.ofDays(28)))).isFalse();
+        // 别的账本不受影响：U1 / N3 状态不变
+        assertThat(store.state(ShortBookRules.U1).orElseThrow().status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void k1AltSeasonGateClosesEverythingAndBlocksNewWeeks() {
         LocalDate entry = LocalDate.parse("2026-12-13");
         k1World(entry);

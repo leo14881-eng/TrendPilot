@@ -318,6 +318,14 @@ public class ShortBookService {
                 * p.notional();
     }
 
+    static final String BREAKER = "BREAKER";
+
+    /** K1 / K1S 熔断中（停到记下的恢复时刻）。 */
+    boolean k1Paused(String book, Instant now) {
+        Double until = store.lastEventAmount(book, BREAKER);
+        return until != null && now.toEpochMilli() < until;
+    }
+
     private void checkDrawdown(Instant now, List<String> actions, Alerts a) {
         for (String book : List.of(ShortBookRules.U1, ShortBookRules.N3, ShortBookRules.K1, ShortBookRules.K1_STOP_ONLY)) {
             var st = store.state(book).orElse(null);
@@ -325,6 +333,10 @@ public class ShortBookService {
             double nav = CAPITAL + store.realized(book) + store.unrealized(book);
             double peak = Math.max(st.navPeak(), nav);
             if (peak > st.navPeak()) store.updatePeak(book, peak);
+            if (book.equals(ShortBookRules.K1) || book.equals(ShortBookRules.K1_STOP_ONLY)) {
+                k1Breaker(book, st, nav, peak, now, actions, a);
+                continue;
+            }
             double dd = (peak - nav) / peak;
             if (st.active() && dd > ShortBookRules.DD_STOP) {
                 String note = String.format(Locale.ROOT, "净值回撤 %.1f%% > 25%%，停开新仓，持仓按规则平", dd * 100);
@@ -334,6 +346,37 @@ public class ShortBookService {
                 a.send("shortbook:ddstop:" + book, "🩳 影子做空 " + book + "：" + note + "（影子，不涉及真钱）");
             }
         }
+    }
+
+    /**
+     * K1 / K1S 熔断：账本净值从高点亏到 K1_BREAKER_U 就把这个账本的仓位全部按最新估值平掉、停 4 周；
+     * 累计亏到 K1_HARD_STOP_U 就全部平掉并永久停。只动这个账本，不影响其他账本。
+     */
+    private void k1Breaker(String book, ShortBookStore.State st, double nav, double peak, Instant now, List<String> actions, Alerts a) {
+        boolean hard = CAPITAL - nav >= ShortBookRules.K1_HARD_STOP_U;
+        boolean trip = peak - nav >= ShortBookRules.K1_BREAKER_U && !k1Paused(book, now);
+        if (!st.active() || !(hard || trip)) return;
+        List<Pos> open = store.open().stream().filter(p -> p.book().equals(book)).toList();
+        if (open.isEmpty() && !hard) return;
+        for (Pos p : open) {
+            double px = p.markPrice() != null ? p.markPrice() : p.entryPrice();
+            store.close(p, px, BREAKER, p.markNet(), now, String.format(Locale.ROOT, "%s：按最新估值平仓", hard ? "账本亏到硬底线" : "账本熔断"));
+        }
+        double after = CAPITAL + store.realized(book);
+        String note;
+        if (hard) {
+            note = String.format(Locale.ROOT, "累计亏 %.0f U ≥ 本金 40%%，全部平仓并永久停", CAPITAL - after);
+            store.stop(book, now, note);
+            store.event(book, now, "DD_STOP", null, after, note);
+        } else {
+            long until = now.plus(ShortBookRules.K1_BREAKER_PAUSE).toEpochMilli();
+            note = String.format(Locale.ROOT, "从高点 %.0f 亏到 %.0f（≥ %.0f U），全部平仓，停到 %s", peak, nav, ShortBookRules.K1_BREAKER_U,
+                    Instant.ofEpochMilli(until).toString().substring(0, 10));
+            store.event(book, now, BREAKER, null, (double) until, note);
+        }
+        store.updatePeak(book, after);   // 恢复时高点从这里重新算
+        actions.add(book + " " + note);
+        a.send("shortbook:breaker:" + book + ":" + now.toString().substring(0, 10), "🩳 影子 " + book + "：" + note + "（影子，不涉及真钱）");
     }
 
     // ---------- 开仓
@@ -501,9 +544,9 @@ public class ShortBookService {
         LocalDate entry = ShortBookRules.k1EntryDayFor(today);
         if (entry == null) return;
         String week = "W:" + entry + ":";
-        boolean wantGated = gateOff && active(ShortBookRules.K1) && !(store.exists(ShortBookRules.K1, week + ShortBookRules.K1_LONG)
+        boolean wantGated = gateOff && active(ShortBookRules.K1) && !k1Paused(ShortBookRules.K1, now) && !(store.exists(ShortBookRules.K1, week + ShortBookRules.K1_LONG)
                 && store.exists(ShortBookRules.K1_RANDOM, week + ShortBookRules.K1_LONG));
-        boolean wantS = active(ShortBookRules.K1_STOP_ONLY) && !store.exists(ShortBookRules.K1_STOP_ONLY, week + ShortBookRules.K1_LONG);
+        boolean wantS = active(ShortBookRules.K1_STOP_ONLY) && !k1Paused(ShortBookRules.K1_STOP_ONLY, now) && !store.exists(ShortBookRules.K1_STOP_ONLY, week + ShortBookRules.K1_LONG);
         if (!wantGated && !wantS) return;
         long close = closeMs(entry);
         if (now.toEpochMilli() < close) return;
