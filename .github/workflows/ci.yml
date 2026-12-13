@@ -27,6 +27,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      # Maven 本体从 repo.maven.apache.org 下载，偶尔临时失败；先重试下载，避免整次 CI 因网络抖动判失败
+      # （服务器自动更新看到 Linux CI 失败会永久跳过这个提交）
+      - name: Fetch Maven wrapper (Windows, with retry)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          for ($i = 1; $i -le 4; $i++) { cmd /c "mvnw.cmd -B -q -v"; if ($LASTEXITCODE -eq 0) { exit 0 }; Start-Sleep -Seconds (15 * $i) }
+          exit 1
+      - name: Fetch Maven wrapper (Linux, with retry)
+        if: runner.os != 'Windows'
+        run: |
+          for i in 1 2 3 4; do sh ./mvnw -B -q -v && exit 0; sleep $((15 * i)); done
+          exit 1
       - name: Test (Windows)
         if: runner.os == 'Windows'
         shell: cmd
