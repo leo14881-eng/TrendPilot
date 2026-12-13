@@ -55,6 +55,8 @@ public final class ShortBookRules {
     public static final String K1_LONG = "BTCUSDT";
     /** K1 空单单币止损：开仓后日线最高价 ≥ 开仓价 × 1.25（2026-12-11 压力测试后加入）。 */
     public static final double K1_STOP_PCT = 0.25;
+    /** 单个空头币最多 500U（本金 20,000U 的 2.5%）；逐仓 1 倍，一个币最坏亏掉自己这 500U。 */
+    public static final double K1_MAX_SHORT_EACH = 500;
 
     /** K1 山寨季开关 B60：可做池里日收盘在自己 50 日均线上方的山寨占比 ≥ 60% 就全部平仓、不开新仓（用户 2026-12-11"山寨季来的时候不开空"）。 */
     public static final double K1_GATE_BREADTH = 0.6;

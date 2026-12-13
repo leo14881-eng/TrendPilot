@@ -335,13 +335,13 @@ class ShortBookServiceTest {
         assertThat(k1).hasSize(13);
         Pos btc = k1.stream().filter(Pos::isLong).findFirst().orElseThrow();
         assertThat(btc.symbol()).isEqualTo("BTCUSDT");
-        assertThat(btc.notional()).isEqualTo(10_000.0);
+        assertThat(btc.notional()).isEqualTo(6_000.0);   // 60 个币 → 空 12 个，单币上限 500U，多头腿跟着 6,000U
         assertThat(btc.exitDay()).isEqualTo(entry.plusDays(7));
         List<String> shorts = k1.stream().filter(p -> !p.isLong()).map(Pos::symbol).sorted().toList();
         List<String> expected = new ArrayList<>();
         for (int k = 49; k <= 60; k++) expected.add(String.format("K%02dUSDT", k));
         assertThat(shorts).isEqualTo(expected);
-        assertThat(k1.stream().filter(p -> !p.isLong()).mapToDouble(Pos::notional).sum()).isCloseTo(10_000, within(1e-6));
+        assertThat(k1.stream().filter(p -> !p.isLong()).mapToDouble(Pos::notional).sum()).isCloseTo(6_000, within(1e-6));
         assertThat(store.positions(ShortBookRules.K1_RANDOM)).hasSize(13);
         assertThat(o.actions()).anyMatch(a -> a.startsWith("K1 开本周仓位"));
         // 同一天再跑一次：不重复开（期间 08:00 有一期 BTC 资金费 0.01%，多头付）
@@ -355,7 +355,7 @@ class ShortBookServiceTest {
         List<Pos> week1 = store.positions(ShortBookRules.K1).stream().filter(p -> p.entryDay().equals(entry)).toList();
         assertThat(week1).allMatch(p -> "PLANNED".equals(p.exitReason()));
         Pos btcClosed = week1.stream().filter(Pos::isLong).findFirst().orElseThrow();
-        assertThat(btcClosed.pnlUsdt()).isCloseTo(-10_000 * ShortBookRules.COST - 1.0, within(1e-6));
+        assertThat(btcClosed.pnlUsdt()).isCloseTo(-6_000 * ShortBookRules.COST - 0.6, within(1e-6));
         Pos sh = week1.stream().filter(p -> !p.isLong()).findFirst().orElseThrow();
         assertThat(sh.pnlUsdt()).isCloseTo(sh.notional() * (-(9.0 / sh.entryPrice() - 1) - ShortBookRules.COST), within(1e-6));
         assertThat(store.positions(ShortBookRules.K1).stream().filter(p -> p.entryDay().equals(entry.plusDays(7)))).hasSize(13);
@@ -376,6 +376,23 @@ class ShortBookServiceTest {
         assertThat(after.pnlUsdt()).isCloseTo(sh.notional() * (-0.25 - ShortBookRules.COST), within(1e-6));
         // BTC 多头腿不受影响
         assertThat(store.positions(ShortBookRules.K1).stream().filter(Pos::isLong).allMatch(Pos::open)).isTrue();
+    }
+
+    @Test
+    void k1GapAboveDoubleLosesOnlyThatCoinsMarginAndLeavesTheRestOpen() {
+        LocalDate entry = LocalDate.parse("2026-12-13");
+        k1World(entry);
+        run(Instant.parse("2026-12-14T00:11:00Z"));
+        Pos sh = store.positions(ShortBookRules.K1_STOP_ONLY).stream().filter(p -> !p.isLong()).findFirst().orElseThrow();
+        double e = sh.entryPrice();
+        market.bar(sh.symbol(), entry.plusDays(2), e * 3, e * 3.2, e * 2.9, e * 3.1);   // 一开盘就跳到 3 倍
+        run(Instant.parse("2026-12-16T00:11:00Z"));
+        Pos after = store.position(sh.id()).orElseThrow();
+        assertThat(after.exitReason()).isEqualTo("LIQUIDATED");
+        assertThat(after.pnlUsdt()).isGreaterThanOrEqualTo(-sh.notional() * (1 + 2 * ShortBookRules.COST) - 1e-6);
+        assertThat(sh.notional()).isLessThanOrEqualTo(ShortBookRules.K1_MAX_SHORT_EACH);
+        // 其余空单和 BTC 多头腿都不受影响
+        assertThat(store.positions(ShortBookRules.K1_STOP_ONLY).stream().filter(p -> p.id() != sh.id()).allMatch(Pos::open)).isTrue();
     }
 
     @Test

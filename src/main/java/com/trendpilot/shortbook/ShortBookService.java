@@ -280,10 +280,13 @@ public class ShortBookService {
             }
         }
         if (stopBar != null) {
-            double fill = Math.max(stop, stopBar.open());
+            // 开仓时就挂好的止损单：碰到止损价按止损价成交，跳空高开按开盘价；逐仓 1 倍，最多亏掉这一个币自己的保证金（= 名义），
+            // 跳空超过 2 倍时按强平记账，不会动到别的币
+            double raw = Math.max(stop, stopBar.open());
+            double fill = Math.min(raw, p.entryPrice() * ShortBookRules.LIQUIDATION_MULT);
             double pnl = net(p, fill, funding);
             store.mark(p.id(), maxHigh, fill, pnl, now);
-            store.close(p, fill, "STOPPED", pnl, now,
+            store.close(p, fill, raw > fill ? "LIQUIDATED" : "STOPPED", pnl, now,
                     String.format(Locale.ROOT, "%s 日线最高 %.8g ≥ 开仓价 × %.2f，止损", dayOf(stopBar.openTime()), stopBar.high(),
                             1 + ShortBookRules.K1_STOP_PCT));
             actions.add(String.format(Locale.ROOT, "%s %s 止损 %+.2f U", p.book(), p.symbol(), pnl));
@@ -534,7 +537,9 @@ public class ShortBookService {
 
     private void openK1(String book, String week, List<K1Coin> shorts, double btc, LocalDate entry, LocalDate exit, Instant now,
                         int poolSize, List<String> actions) {
-        double each = ShortBookRules.K1_LEG / shorts.size();
+        // 单币上限：每个空头最多 K1_MAX_SHORT_EACH（本金 2.5%）；币少时整条空头腿变小，BTC 多头腿跟着同额，保持中性
+        double each = Math.min(ShortBookRules.K1_LEG / shorts.size(), ShortBookRules.K1_MAX_SHORT_EACH);
+        double longLeg = each * shorts.size();
         int opened = 0;
         for (K1Coin c : shorts) {
             if (store.exists(book, week + c.symbol())) continue;
@@ -545,12 +550,12 @@ public class ShortBookService {
         }
         // BTC 多头腿最后开：前面中途失败时下一轮会补齐（已开的跳过）
         if (!store.exists(book, week + ShortBookRules.K1_LONG)) {
-            store.openPosition(book, week + ShortBookRules.K1_LONG, ShortBookRules.K1_LONG, null, entry, exit, btc, ShortBookRules.K1_LEG,
+            store.openPosition(book, week + ShortBookRules.K1_LONG, ShortBookRules.K1_LONG, null, entry, exit, btc, longLeg,
                     "LONG", now, book + " 多头腿 BTCUSDT");
             opened++;
         }
         if (opened > 0) actions.add(String.format(Locale.ROOT, "%s 开本周仓位：多 BTC %.0f U，空 %d 个山寨各 %.0f U（%s 收盘 → %s 收盘）", book,
-                ShortBookRules.K1_LEG, shorts.size(), each, entry, exit));
+                longLeg, shorts.size(), each, entry, exit));
     }
 
     /** K1 可做池（按前一天成交额排序的前 100，再过滤）；数据不够返回 null 并记 NO_DATA。 */
