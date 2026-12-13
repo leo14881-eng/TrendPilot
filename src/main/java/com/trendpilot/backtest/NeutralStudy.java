@@ -66,6 +66,9 @@ public final class NeutralStudy {
          *  L2 = 2 倍（涨 50% 爆），L05 = 0.5 倍（涨 200% 爆），L033 = 1/3 倍（涨 300% 爆）；
          *  后缀 _4W / _12W = 每 4 / 12 周才调仓一次（中间不补仓、不减仓，长期拿着）。 */
         K1_L2, K1_L05, K1_L033, K1_L1_4W, K1_L05_4W, K1_L05_12W, K1_L033_12W,
+        /** 账本熔断（2026-12-13 用户怕山寨季伤本金）：从上次高点（或恢复时）亏到本金 20,000U 的 15% / 20% / 25% 就全部平仓，
+         *  停 4 周再按规则开，恢复时高点重新算。K1S_* = 25% 止损；K1B_* = 25% 止损 + B60 开关；K1S_4W = 25% 止损、每 4 周调仓。 */
+        K1S_DD15, K1S_DD20, K1S_DD25, K1B_DD15, K1B_DD20, K1B_DD25, K1S_4W,
         /** 参照：只多 BTC（20,000U，不调仓）。 */
         BTC_HOLD,
         /** 参照：BTC 日收盘在 50 日均线上方才持有 20,000U，否则空仓（每天 00:15 判断）。 */
@@ -94,6 +97,13 @@ public final class NeutralStudy {
             case K1_L05_4W -> "K1 不止损，0.5 倍，每 4 周调仓";
             case K1_L05_12W -> "K1 不止损，0.5 倍，每 12 周调仓";
             case K1_L033_12W -> "K1 不止损，1/3 倍，每 12 周调仓";
+            case K1S_DD15 -> "K1S（25% 止损）+ 亏 15% 熔断";
+            case K1S_DD20 -> "K1S（25% 止损）+ 亏 20% 熔断";
+            case K1S_DD25 -> "K1S（25% 止损）+ 亏 25% 熔断";
+            case K1B_DD15 -> "K1（止损+B60）+ 亏 15% 熔断";
+            case K1B_DD20 -> "K1（止损+B60）+ 亏 20% 熔断";
+            case K1B_DD25 -> "K1（止损+B60）+ 亏 25% 熔断";
+            case K1S_4W -> "K1S（25% 止损），每 4 周调仓";
             case K1_N15 -> "K1 + 40% 止损，空 15 个";
             case K1_N30 -> "K1 + 40% 止损，空 30 个";
             case BTC_HOLD -> "参照：一直持有 BTC 20,000U";
@@ -106,7 +116,7 @@ public final class NeutralStudy {
         final String name;
         double[] equityByHour;
         double pnl, pnlValid, pnlRecent, maxDd, fundingPnl, costPaid, longPnl, shortPnl;
-        int trades, liquidations, stops, legStops, gateExits;
+        int trades, liquidations, stops, legStops, gateExits, breakerExits;
         double worstCoinLoss;
         final Map<Integer, Double> byYear = new java.util.TreeMap<>();
         final double[] byRegime = new double[Regimes.NAMES.length];
@@ -205,7 +215,8 @@ public final class NeutralStudy {
         if (gateOn(k, el, q)) return t;
         switch (k) {
             case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE, K1_N10, K1_N15, K1_N30, K1_S25B60,
-                 K1_L2, K1_L05, K1_L033, K1_L1_4W, K1_L05_4W, K1_L05_12W, K1_L033_12W -> {
+                 K1_L2, K1_L05, K1_L033, K1_L1_4W, K1_L05_4W, K1_L05_12W, K1_L033_12W,
+                 K1S_DD15, K1S_DD20, K1S_DD25, K1B_DD15, K1B_DD20, K1B_DD25, K1S_4W -> {
                 Map<String, Double> v = new HashMap<>();
                 for (String s : el) v.put(s, vol7d(s, q));
                 int fixed = k == Kind.K1_N10 ? 10 : k == Kind.K1_N15 ? 15 : k == Kind.K1_N30 ? 30 : 0;
@@ -266,9 +277,21 @@ public final class NeutralStudy {
         return d >= d0 && ((d - d0) / 7) % n == 0;
     }
 
+    /** 账本熔断线（U，本金 20,000U 的百分比）；0 = 没有。 */
+    static double breaker(Kind k) {
+        return switch (k) {
+            case K1S_DD15, K1B_DD15 -> 3000;
+            case K1S_DD20, K1B_DD20 -> 4000;
+            case K1S_DD25, K1B_DD25 -> 5000;
+            default -> 0;
+        };
+    }
+
+    static final long BREAKER_PAUSE_MS = 28L * 24 * 3600 * 1000;
+
     static int rebalanceWeeks(Kind k) {
         return switch (k) {
-            case K1_L1_4W, K1_L05_4W -> 4;
+            case K1_L1_4W, K1_L05_4W, K1S_4W -> 4;
             case K1_L05_12W, K1_L033_12W -> 12;
             default -> 1;
         };
@@ -294,7 +317,7 @@ public final class NeutralStudy {
     static double stopPct(Kind k) {
         return switch (k) {
             case K1_STOP, K1_N10, K1_N15, K1_N30 -> 0.4;
-            case K1_STOP25, K1_SAFE, K1_S25B60 -> 0.25;
+            case K1_STOP25, K1_SAFE, K1_S25B60, K1S_DD15, K1S_DD20, K1S_DD25, K1B_DD15, K1B_DD20, K1B_DD25, K1S_4W -> 0.25;
             default -> 0;
         };
     }
@@ -304,14 +327,15 @@ public final class NeutralStudy {
     }
 
     static boolean hasGate(Kind k) {
-        return k == Kind.K1_GATE || k == Kind.K1_GATE14 || k == Kind.K1_BREADTH || k == Kind.K1_SAFE || k == Kind.K1_S25B60;
+        return k == Kind.K1_GATE || k == Kind.K1_GATE14 || k == Kind.K1_BREADTH || k == Kind.K1_SAFE || k == Kind.K1_S25B60
+                || k == Kind.K1B_DD15 || k == Kind.K1B_DD20 || k == Kind.K1B_DD25;
     }
 
     boolean gateOn(Kind k, List<String> el, int q) {
         return switch (k) {
             case K1_GATE, K1_SAFE -> altsStrong(el, q, 28);
             case K1_GATE14 -> altsStrong(el, q, 14);
-            case K1_BREADTH, K1_S25B60 -> breadth50(el, q) >= 0.6;
+            case K1_BREADTH, K1_S25B60, K1B_DD15, K1B_DD20, K1B_DD25 -> breadth50(el, q) >= 0.6;
             default -> false;
         };
     }
@@ -453,6 +477,9 @@ public final class NeutralStudy {
         long weekStartT = 0;
         double weekBtc = Double.NaN;
         int idx = 0;
+        double bkPeak = 0;
+        long pausedUntil = Long.MIN_VALUE;
+        boolean paused = false;
         // 逐 15m 推进（调仓在 :15 收盘；盯市和资金费按整点）
         for (int q = firstTradeQ(); q < endQ; q++) {
             ZonedDateTime z = Instant.ofEpochMilli(data.time(q)).atZone(ZoneOffset.UTC);
@@ -508,6 +535,12 @@ public final class NeutralStudy {
                     r.legStops++;
                 }
             }
+            if (!flatten && hourMark && breaker(k) > 0 && !pos.isEmpty() && bkPeak - prevEq >= breaker(k)) {
+                flatten = true;
+                paused = true;
+                pausedUntil = data.time(q) + BREAKER_PAUSE_MS;
+                r.breakerExits++;
+            }
             if (!flatten && hasGate(k) && !pos.isEmpty() && z.getHour() == 0 && z.getMinute() == 15 && !rebalanceHour(k, q)
                     && gateOn(k, eligible(q - 1), q - 1)) {
                 flatten = true;
@@ -515,7 +548,11 @@ public final class NeutralStudy {
             }
             if (rebalanceHour(k, q) || flatten) {
                 // 只用上一根已收盘的数据决定，这一根收盘价成交
-                Map<String, Double> tgt = flatten ? new HashMap<>() : target(k, q - 1, random);
+                if (paused && !flatten && data.time(q) >= pausedUntil) {
+                    paused = false;
+                    bkPeak = prevEq; // 恢复：高点从现在重新算
+                }
+                Map<String, Double> tgt = flatten || paused ? new HashMap<>() : target(k, q - 1, random);
                 if (k == Kind.BTC_MA50 && tgt.containsKey(MarketData.BTC) && pos.containsKey(MarketData.BTC)) tgt = null;
                 java.util.Set<String> all = new java.util.LinkedHashSet<>();
                 if (tgt != null) {
@@ -571,6 +608,7 @@ public final class NeutralStudy {
                 if (q >= splitQ) r.pnlValid += dlt;
                 if (q >= recentQ) r.pnlRecent += dlt;
                 peak = Math.max(peak, eq);
+                if (!paused) bkPeak = Math.max(bkPeak, eq);
                 r.maxDd = Math.max(r.maxDd, peak - eq);
                 if (z.getDayOfWeek() == DayOfWeek.MONDAY && z.getHour() == 0) {
                     double bNow = data.btc.lastClose(q, 8);
@@ -650,11 +688,11 @@ public final class NeutralStudy {
             regs.append('\n');
             writeEquity(outDir, k, r);
         }
-        b.append("\n### 尾部风险\n\n| 方案 | 空头单币最大浮亏 U | 单币止损次数 | 腿止损次数 | 开关平仓次数 | 爆仓次数 | 最差一周 U |\n|---|---:|---:|---:|---:|---:|---:|\n");
+        b.append("\n### 尾部风险\n\n| 方案 | 空头单币最大浮亏 U | 单币止损次数 | 腿止损次数 | 开关平仓次数 | 熔断次数 | 爆仓次数 | 最差一周 U |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
         for (Result r : main.values()) {
             double worst = r.weekly.stream().mapToDouble(x -> x[1]).min().orElse(0);
-            b.append(String.format(Locale.ROOT, "| %s | %,.0f | %d | %d | %d | %d | %,.0f |%n", r.name, r.worstCoinLoss, r.stops, r.legStops, r.gateExits,
-                    r.liquidations, worst));
+            b.append(String.format(Locale.ROOT, "| %s | %,.0f | %d | %d | %d | %d | %d | %,.0f |%n", r.name, r.worstCoinLoss, r.stops, r.legStops, r.gateExits,
+                    r.breakerExits, r.liquidations, worst));
         }
         b.append("\n### 按年份（U）\n\n| 方案 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n").append(years);
         b.append("\n### 六种行情（U，按每小时盈亏归到当时的行情）\n\n| 方案 |");
