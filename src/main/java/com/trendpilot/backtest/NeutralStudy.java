@@ -62,6 +62,10 @@ public final class NeutralStudy {
         K1_N10, K1_N15, K1_N30,
         /** K1 + 单币 25% 止损 + 山寨季开关 B60（压力测试后补登记的组合）。 */
         K1_S25B60,
+        /** 低杠杆、不止损（2026-12-13 用户"只要不爆仓就行"）：保证金 = 名义 ÷ 杠杆，亏损到保证金才爆仓；
+         *  L2 = 2 倍（涨 50% 爆），L05 = 0.5 倍（涨 200% 爆），L033 = 1/3 倍（涨 300% 爆）；
+         *  后缀 _4W / _12W = 每 4 / 12 周才调仓一次（中间不补仓、不减仓，长期拿着）。 */
+        K1_L2, K1_L05, K1_L033, K1_L1_4W, K1_L05_4W, K1_L05_12W, K1_L033_12W,
         /** 参照：只多 BTC（20,000U，不调仓）。 */
         BTC_HOLD,
         /** 参照：BTC 日收盘在 50 日均线上方才持有 20,000U，否则空仓（每天 00:15 判断）。 */
@@ -83,6 +87,13 @@ public final class NeutralStudy {
             case K1_SAFE -> "K1 + 25% 止损 + 腿止损 + G28";
             case K1_N10 -> "K1 + 40% 止损，空 10 个";
             case K1_S25B60 -> "K1 + 25% 止损 + 开关 B60";
+            case K1_L2 -> "K1 不止损，空头 2 倍杠杆，每周调仓";
+            case K1_L05 -> "K1 不止损，空头 0.5 倍杠杆，每周调仓";
+            case K1_L033 -> "K1 不止损，空头 1/3 倍杠杆，每周调仓";
+            case K1_L1_4W -> "K1 不止损，1 倍，每 4 周调仓";
+            case K1_L05_4W -> "K1 不止损，0.5 倍，每 4 周调仓";
+            case K1_L05_12W -> "K1 不止损，0.5 倍，每 12 周调仓";
+            case K1_L033_12W -> "K1 不止损，1/3 倍，每 12 周调仓";
             case K1_N15 -> "K1 + 40% 止损，空 15 个";
             case K1_N30 -> "K1 + 40% 止损，空 30 个";
             case BTC_HOLD -> "参照：一直持有 BTC 20,000U";
@@ -193,7 +204,8 @@ public final class NeutralStudy {
         List<String> longs = new ArrayList<>(), shorts = new ArrayList<>();
         if (gateOn(k, el, q)) return t;
         switch (k) {
-            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE, K1_N10, K1_N15, K1_N30, K1_S25B60 -> {
+            case K1, K1_STOP, K1_STOP25, K1_LEGSTOP, K1_GATE, K1_GATE14, K1_BREADTH, K1_SAFE, K1_N10, K1_N15, K1_N30, K1_S25B60,
+                 K1_L2, K1_L05, K1_L033, K1_L1_4W, K1_L05_4W, K1_L05_12W, K1_L033_12W -> {
                 Map<String, Double> v = new HashMap<>();
                 for (String s : el) v.put(s, vol7d(s, q));
                 int fixed = k == Kind.K1_N10 ? 10 : k == Kind.K1_N15 ? 15 : k == Kind.K1_N30 ? 30 : 0;
@@ -244,7 +256,32 @@ public final class NeutralStudy {
         if (z.getMinute() != 15 && q != firstTradeQ()) return false;
         if (k == Kind.BTC_HOLD) return q == firstTradeQ();
         if (k == Kind.BTC_MA50) return z.getHour() == 0;
-        return z.getHour() == 0 && z.getDayOfWeek() == DayOfWeek.MONDAY;
+        if (z.getHour() != 0 || z.getDayOfWeek() != DayOfWeek.MONDAY) return false;
+        int n = rebalanceWeeks(k);
+        if (n == 1) return true;
+        // 从第一次能交易之后的第一个周一算起，每 n 周一次
+        long d0 = Instant.ofEpochMilli(data.time(firstTradeQ())).atZone(ZoneOffset.UTC).toLocalDate()
+                .with(java.time.temporal.TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)).toEpochDay();
+        long d = z.toLocalDate().toEpochDay();
+        return d >= d0 && ((d - d0) / 7) % n == 0;
+    }
+
+    static int rebalanceWeeks(Kind k) {
+        return switch (k) {
+            case K1_L1_4W, K1_L05_4W -> 4;
+            case K1_L05_12W, K1_L033_12W -> 12;
+            default -> 1;
+        };
+    }
+
+    /** 空头杠杆：保证金 = 名义 ÷ 杠杆（默认 1 倍）。 */
+    static double leverage(Kind k) {
+        return switch (k) {
+            case K1_L2 -> 2;
+            case K1_L05, K1_L05_4W, K1_L05_12W -> 0.5;
+            case K1_L033, K1_L033_12W -> 1.0 / 3;
+            default -> 1;
+        };
     }
 
     /** 0 = BTC 跌、篮子跌得少；1 = BTC 跌、篮子涨；2 = BTC 跌、篮子跌得更多；3 = BTC 涨或平。 */
@@ -509,7 +546,7 @@ public final class NeutralStudy {
                         p0.avg = (p0.qty * p0.avg + d * p) / newQty; // 加仓
                     }
                     p0.qty = newQty;
-                    p0.margin = Math.abs(newQty) * p0.avg;
+                    p0.margin = Math.abs(newQty) * p0.avg / leverage(k);
                     cash -= d * p + c;
                     r.costPaid += c;
                     r.trades++;
