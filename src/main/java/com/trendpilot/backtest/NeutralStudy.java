@@ -535,7 +535,7 @@ public final class NeutralStudy {
                     r.legStops++;
                 }
             }
-            if (!flatten && hourMark && breaker(k) > 0 && !pos.isEmpty() && bkPeak - prevEq >= breaker(k)) {
+            if (!flatten && !paused && hourMark && breaker(k) > 0 && !pos.isEmpty() && bkPeak - prevEq >= breaker(k)) {
                 flatten = true;
                 paused = true;
                 pausedUntil = data.time(q) + BREAKER_PAUSE_MS;
