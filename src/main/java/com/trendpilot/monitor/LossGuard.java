@@ -79,16 +79,18 @@ public class LossGuard {
         }
         String v = pos.venue().name(), sym = pos.symbol(), o = pos.openedAt().toString();
         Double atr = dailyAtr.remove(book + ":" + pos.venue() + ":" + sym);
-        Double dist = fixedDistPct != null ? fixedDistPct : atr == null ? null : AtrStaleExit.distancePct(atr);
+        // 止损距离在第一次判断时定下来不再改（docs/规则说明.md 第 10 节，与回测、影子并行 X1 一致）：
+        // 取不到日线 ATR（取数失败或新币不足 14 根）就按默认距离 15.5% 写入，之后不会再被改窄
+        double dist = fixedDistPct != null ? fixedDistPct : AtrStaleExit.distancePct(atr == null ? Double.NaN : atr);
         jdbc.sql("""
                 INSERT OR IGNORE INTO loss_guard(book, venue, symbol, opened_at, dist_pct) VALUES (:b, :v, :s, :o, :d)
                 """).param("b", book).param("v", v).param("s", sym).param("o", o).param("d", dist).update();
-        if (dist != null) {
-            jdbc.sql("""
-                    UPDATE loss_guard SET dist_pct = :d WHERE book = :b AND venue = :v AND symbol = :s AND opened_at = :o
-                        AND dist_pct IS NULL
-                    """).param("d", dist).param("b", book).param("v", v).param("s", sym).param("o", o).update();
-        }
+        // 旧版本留下的 dist_pct 为 NULL 的行（当时运行时按默认距离判断）：补成同样的默认距离，不用后来取到的 ATR
+        jdbc.sql("""
+                UPDATE loss_guard SET dist_pct = :d WHERE book = :b AND venue = :v AND symbol = :s AND opened_at = :o
+                    AND dist_pct IS NULL
+                """).param("d", fixedDistPct != null ? fixedDistPct : AtrStaleExit.distancePct(Double.NaN))
+                .param("b", book).param("v", v).param("s", sym).param("o", o).update();
         AtrStaleExit.State st = jdbc.sql("""
                 SELECT dist_pct, wait_since, prev_close, rose, last_hour FROM loss_guard
                 WHERE book = :b AND venue = :v AND symbol = :s AND opened_at = :o
