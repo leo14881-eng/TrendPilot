@@ -150,4 +150,37 @@ class TrendJobTest {
         assertThat(book.positions()).isEmpty();
         assertThat(lastDailyNote()).contains("no_entry=DATA_PARTIAL");
     }
+
+    /** 上线不足 61 天的新币只跳过自己，不算缺数据，不挡住其他币买入（同回测 V3Study）。 */
+    @Test
+    void newCoinsWithShortHistoryAreSkippedNotCountedAsMissing() {
+        bullMarket();
+        coin("NEWAUSDT", daily(30, 1.0, 0.01, 1.4, 5_000_000));
+        coin("NEWBUSDT", daily(5, 3.0, 0.01, 3.2, 5_000_000));
+        List<String> done = job.runDaily(NOW);
+        assertThat(done).hasSize(1);
+        assertThat(done.getFirst()).contains("ABCUSDT", "V3 影子买入");
+        assertThat(book.positions()).extracting(p -> p.symbol()).containsExactly("ABCUSDT");
+    }
+
+    /** 真正取不到日线（异常）的币仍算缺数据：缺得多就当天不开仓。 */
+    @Test
+    void fetchFailureStillCountsAsMissing() {
+        bullMarket();
+        coin("GONEUSDT", daily(62, 1.0, 0.005, 1.3, 5_000_000));
+        market.daily.remove("GONEUSDT");
+        assertThat(job.runDaily(NOW)).isEmpty();
+        assertThat(book.positions()).isEmpty();
+        assertThat(lastDailyNote()).contains("no_entry=DATA_PARTIAL").contains("missing=1");
+    }
+
+    @Test
+    void shortHistoryOnlyForContiguousNonEmptyBars() {
+        List<Kline> d = daily(10, 1.0, 0.01, 1.1, 1_000_000);
+        assertThat(TrendJob.shortHistory(d)).isTrue();
+        assertThat(TrendJob.shortHistory(List.of())).isFalse();
+        List<Kline> gap = new ArrayList<>(d);
+        gap.remove(5); // 中间一根被剔除
+        assertThat(TrendJob.shortHistory(gap)).isFalse();
+    }
 }

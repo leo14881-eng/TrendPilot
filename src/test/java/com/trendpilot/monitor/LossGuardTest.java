@@ -68,6 +68,23 @@ class LossGuardTest {
     }
 
     @Test
+    void defaultDistanceIsFixedOnFirstCheckWhenDailyAtrMissing() {
+        Position p = pos("GUARDCUSDT");
+        assertThat(guard.needDailyAtr("V2", List.of(p))).containsExactly(p);
+        guard.provideDailyAtr("V2", p, Double.NaN); // 取不到日线（取数失败或新币不足 14 根）
+        Instant now = OPEN.plus(Duration.ofHours(5));
+        // 第一次判断：按默认 15.5%，−8% 不止损，并把 15.5% 定下来
+        assertThat(guard.check("V2", p, hold(p, -82, true, List.of()), 0.92, T0 + 3 * H, now)).isNull();
+        assertThat(guard.needDailyAtr("V2", List.of(p))).isEmpty();
+        // 之后即使取到了日线 ATR（ATR×1.5 = 6%），距离也不再改窄：−8% 仍不止损
+        guard.provideDailyAtr("V2", p, 4);
+        assertThat(guard.check("V2", p, hold(p, -82, true, List.of()), 0.92, T0 + 4 * H, now.plus(Duration.ofHours(1)))).isNull();
+        // 跌破 15.5% 才止损
+        assertThat(guard.check("V2", p, hold(p, -162, true, List.of()), 0.84, T0 + 5 * H, now.plus(Duration.ofHours(2))))
+                .isEqualTo(LossGuard.STOP_LOSS);
+    }
+
+    @Test
     void threeDaysWithoutProfitExitsOnBounceHigh() {
         Position p = pos("GUARDBUSDT");
         guard.provideDailyAtr("V2", p, 10); // 距离 15%
