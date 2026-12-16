@@ -80,6 +80,20 @@ public class TrendJob {
         }
     }
 
+    static final long DAY_MS = 86_400_000L;
+
+    /**
+     * 成功取到、但根数不足 {@link TrendRules#MIN_DAYS} 的已收盘日线是否属于"上线时间不够"（新币）：
+     * 非空且逐日连续。空列表或中间有断档（例如价格不合理的 K 线被剔除）按缺数据处理。
+     */
+    static boolean shortHistory(List<Kline> closed) {
+        if (closed.isEmpty()) return false;
+        for (int i = 1; i < closed.size(); i++) {
+            if (closed.get(i).openTime() - closed.get(i - 1).openTime() != DAY_MS) return false;
+        }
+        return true;
+    }
+
     @Scheduled(cron = "0 3 0 * * *", zone = "UTC")
     public void scheduledDaily() {
         if (enabled) runDaily(Instant.now());
@@ -115,8 +129,10 @@ public class TrendJob {
                     long t = now.toEpochMilli();
                     List<Kline> k = m.source().klines(s, "1d", null, TrendRules.MIN_DAYS + 1).stream()
                             .filter(x -> x.closeTime() < t).toList();
+                    // 新币上线不足 MIN_DAYS 天：只跳过这个币，不算缺数据（同回测 V3Study：历史不足直接跳过）；
+                    // 根数不够又不像新币（空或中间断档）仍按缺数据算
                     if (k.size() >= TrendRules.MIN_DAYS) daily.put(s, k);
-                    else missing++;
+                    else if (!shortHistory(k)) missing++;
                 } catch (RuntimeException e) {
                     missing++;
                     log.debug("V3 {} 日线获取失败：{}", s, e.toString());
