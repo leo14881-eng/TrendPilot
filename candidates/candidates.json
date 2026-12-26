@@ -1,22 +1,22 @@
 {
   "schema" : 1,
-  "generatedAt" : "2026-12-19T08:18:23.278549109Z",
+  "generatedAt" : "2026-12-26T08:54:44.159669594Z",
   "grid" : "weekly",
   "strategyVersion" : "v3.4b-2026-10-23-baseline",
   "dataFrom" : "2022-10-01",
-  "dataTo" : "2026-12-18",
-  "validationFrom" : "2025-08-19",
-  "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly",
+  "dataTo" : "2026-12-25",
+  "validationFrom" : "2025-08-26",
+  "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly",
   "baseline" : {
-    "validation" : {
-      "maxDrawdown" : 10247.74,
-      "trades" : 4656,
-      "equity" : -2481.07
-    },
     "full" : {
       "maxDrawdown" : 14538.46,
-      "trades" : 16064,
-      "equity" : 20220.77
+      "equity" : 20594.11,
+      "trades" : 16128
+    },
+    "validation" : {
+      "maxDrawdown" : 10247.74,
+      "equity" : -2166.56,
+      "trades" : 4655
     }
   },
   "candidates" : [ {
@@ -40,40 +40,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 0.37,
       "navDrawdownPct" : 39.9,
-      "perTrade" : 0.36,
-      "trades" : 17887,
+      "calmar" : 0.45,
+      "equity" : 6678.91,
       "maxDrawdown" : 14910.64,
-      "equity" : 6449.0,
-      "calmar" : 0.43
+      "trades" : 17955
     },
     "validation" : {
-      "maxDrawdown" : 10394.03,
-      "perTrade" : -1.31,
-      "trades" : 4757,
-      "equity" : -6193.85
+      "equity" : -5621.8,
+      "trades" : 4768,
+      "perTrade" : -1.17,
+      "maxDrawdown" : 10168.8
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 0.73,
-        "perTrade" : 0.36,
-        "trades" : 17887,
+        "equity" : 6678.91,
         "maxDrawdown" : 14910.64,
-        "equity" : 6449.0
+        "trades" : 17955,
+        "perTrade" : 0.37,
+        "perTradeCi95" : 0.73
       },
       "wick75" : {
-        "equity" : -16221.51,
-        "trades" : 12676,
-        "perTradeDiffCi95" : 1.54,
-        "perTradeCi95" : 0.86,
+        "maxDrawdown" : 19972.69,
+        "perTrade" : -1.27,
         "perTradeDiffVsBase" : 0.63,
-        "perTrade" : -1.28,
-        "maxDrawdown" : 19972.69
+        "perTradeCi95" : 0.86,
+        "perTradeDiffCi95" : 1.54,
+        "trades" : 12701,
+        "equity" : -16112.65
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_H1_币24h5-10_半仓",
     "group" : "H1",
@@ -95,40 +95,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 0.19,
       "navDrawdownPct" : 47.36,
-      "perTrade" : 0.16,
-      "trades" : 16835,
+      "calmar" : 0.17,
+      "equity" : 3248.96,
       "maxDrawdown" : 19121.64,
-      "equity" : 2643.3,
-      "calmar" : 0.14
+      "trades" : 16904
     },
     "validation" : {
-      "maxDrawdown" : 11274.35,
-      "perTrade" : -2.05,
-      "trades" : 4550,
-      "equity" : -9305.0
+      "equity" : -8784.15,
+      "trades" : 4551,
+      "perTrade" : -1.99,
+      "maxDrawdown" : 11116.76
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 0.85,
-        "perTrade" : 0.16,
-        "trades" : 16835,
+        "equity" : 3248.96,
         "maxDrawdown" : 19121.64,
-        "equity" : 2643.3
+        "trades" : 16904,
+        "perTrade" : 0.19,
+        "perTradeCi95" : 0.84
       },
       "wick75" : {
-        "equity" : -12117.0,
-        "trades" : 11488,
-        "perTradeDiffCi95" : 1.63,
-        "perTradeCi95" : 1.01,
-        "perTradeDiffVsBase" : 0.85,
+        "maxDrawdown" : 15726.42,
         "perTrade" : -1.05,
-        "maxDrawdown" : 15726.42
+        "perTradeDiffVsBase" : 0.85,
+        "perTradeCi95" : 1.01,
+        "perTradeDiffCi95" : 1.63,
+        "trades" : 11529,
+        "equity" : -12058.81
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_H2_24h_浮盈<1%_亏>4%",
     "group" : "H2",
@@ -151,40 +151,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : -0.7,
       "navDrawdownPct" : 74.6,
-      "perTrade" : -0.73,
-      "trades" : 13838,
+      "calmar" : -0.51,
+      "equity" : -9661.41,
       "maxDrawdown" : 18772.82,
-      "equity" : -10101.44,
-      "calmar" : -0.54
+      "trades" : 13890
     },
     "validation" : {
-      "maxDrawdown" : 8791.38,
-      "perTrade" : -1.56,
-      "trades" : 3113,
-      "equity" : -4873.14
+      "equity" : -3677.21,
+      "trades" : 3107,
+      "perTrade" : -1.18,
+      "maxDrawdown" : 8447.17
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 0.91,
-        "perTrade" : -0.73,
-        "trades" : 13838,
+        "equity" : -9661.41,
         "maxDrawdown" : 18772.82,
-        "equity" : -10101.44
+        "trades" : 13890,
+        "perTrade" : -0.7,
+        "perTradeCi95" : 0.91
       },
       "wick75" : {
-        "equity" : -16632.41,
-        "trades" : 6019,
-        "perTradeDiffCi95" : 1.92,
+        "maxDrawdown" : 16841.08,
+        "perTrade" : -2.72,
+        "perTradeDiffVsBase" : -0.83,
         "perTradeCi95" : 1.43,
-        "perTradeDiffVsBase" : -0.85,
-        "perTrade" : -2.76,
-        "maxDrawdown" : 16783.56
+        "perTradeDiffCi95" : 1.92,
+        "trades" : 6036,
+        "equity" : -16445.39
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_H2_12h_浮盈<1%_亏>4%",
     "group" : "H2",
@@ -207,40 +207,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : -0.54,
       "navDrawdownPct" : 62.8,
-      "perTrade" : -0.57,
-      "trades" : 15557,
+      "calmar" : -0.6,
+      "equity" : -8496.25,
       "maxDrawdown" : 14229.85,
-      "equity" : -8908.74,
-      "calmar" : -0.63
+      "trades" : 15602
     },
     "validation" : {
-      "maxDrawdown" : 9085.91,
-      "perTrade" : -0.97,
-      "trades" : 3917,
-      "equity" : -2952.53
+      "equity" : -3235.08,
+      "trades" : 3879,
+      "perTrade" : -0.83,
+      "maxDrawdown" : 9085.91
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 0.84,
-        "perTrade" : -0.57,
-        "trades" : 15557,
+        "equity" : -8496.25,
         "maxDrawdown" : 14229.85,
-        "equity" : -8908.74
+        "trades" : 15602,
+        "perTrade" : -0.54,
+        "perTradeCi95" : 0.84
       },
       "wick75" : {
-        "equity" : -17049.96,
-        "trades" : 7013,
-        "perTradeDiffCi95" : 1.76,
+        "maxDrawdown" : 18719.41,
+        "perTrade" : -2.41,
+        "perTradeDiffVsBase" : -0.51,
         "perTradeCi95" : 1.22,
-        "perTradeDiffVsBase" : -0.52,
-        "perTrade" : -2.43,
-        "maxDrawdown" : 18719.41
+        "perTradeDiffCi95" : 1.76,
+        "trades" : 7023,
+        "equity" : -16948.22
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_H4_放量≤4倍",
     "group" : "H4",
@@ -261,40 +261,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 0.52,
       "navDrawdownPct" : 33.49,
-      "perTrade" : 0.49,
-      "trades" : 15750,
+      "calmar" : 0.67,
+      "equity" : 8216.94,
       "maxDrawdown" : 12190.46,
-      "equity" : 7761.59,
-      "calmar" : 0.64
+      "trades" : 15812
     },
     "validation" : {
-      "maxDrawdown" : 11494.25,
-      "perTrade" : -0.95,
-      "trades" : 4428,
-      "equity" : -4241.09
+      "equity" : -4245.89,
+      "trades" : 4409,
+      "perTrade" : -0.99,
+      "maxDrawdown" : 11494.25
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 0.94,
-        "perTrade" : 0.49,
-        "trades" : 15750,
+        "equity" : 8216.94,
         "maxDrawdown" : 12190.46,
-        "equity" : 7761.59
+        "trades" : 15812,
+        "perTrade" : 0.52,
+        "perTradeCi95" : 0.94
       },
       "wick75" : {
-        "equity" : -16414.36,
-        "trades" : 11092,
-        "perTradeDiffCi95" : 1.71,
-        "perTradeCi95" : 1.13,
+        "maxDrawdown" : 22845.02,
+        "perTrade" : -1.47,
         "perTradeDiffVsBase" : 0.43,
-        "perTrade" : -1.48,
-        "maxDrawdown" : 22845.02
+        "perTradeCi95" : 1.13,
+        "perTradeDiffCi95" : 1.71,
+        "trades" : 11102,
+        "equity" : -16286.83
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_C1_L15_T24",
     "group" : "exit-rule",
@@ -315,40 +315,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : -1.48,
       "navDrawdownPct" : 75.15,
-      "perTrade" : -1.52,
-      "trades" : 9349,
+      "calmar" : -0.91,
+      "equity" : -13926.52,
       "maxDrawdown" : 15236.7,
-      "equity" : -14178.38,
-      "calmar" : -0.93
+      "trades" : 9382
     },
     "validation" : {
-      "maxDrawdown" : 2048.61,
-      "perTrade" : 0.29,
-      "trades" : 1691,
-      "equity" : 483.13
+      "equity" : 346.15,
+      "trades" : 1702,
+      "perTrade" : 0.2,
+      "maxDrawdown" : 2048.61
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 1.05,
-        "perTrade" : -1.52,
-        "trades" : 9349,
+        "equity" : -13926.52,
         "maxDrawdown" : 15236.7,
-        "equity" : -14178.38
+        "trades" : 9382,
+        "perTrade" : -1.48,
+        "perTradeCi95" : 1.05
       },
       "wick75" : {
-        "equity" : -17500.02,
-        "trades" : 5369,
-        "perTradeDiffCi95" : 1.91,
+        "maxDrawdown" : 17659.7,
+        "perTrade" : -3.22,
+        "perTradeDiffVsBase" : -1.32,
         "perTradeCi95" : 1.42,
-        "perTradeDiffVsBase" : -1.35,
-        "perTrade" : -3.26,
-        "maxDrawdown" : 17643.91
+        "perTradeDiffCi95" : 1.91,
+        "trades" : 5378,
+        "equity" : -17315.19
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_S1_L12",
     "group" : "exit-rule",
@@ -369,40 +369,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 0.12,
       "navDrawdownPct" : 38.86,
-      "perTrade" : 0.1,
-      "trades" : 16370,
+      "calmar" : 0.18,
+      "equity" : 1907.26,
       "maxDrawdown" : 10541.23,
-      "equity" : 1648.52,
-      "calmar" : 0.16
+      "trades" : 16435
     },
     "validation" : {
-      "maxDrawdown" : 9044.09,
-      "perTrade" : -0.01,
-      "trades" : 4754,
-      "equity" : -137.55
+      "equity" : 69.52,
+      "trades" : 4737,
+      "perTrade" : -0.02,
+      "maxDrawdown" : 9044.09
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 0.91,
-        "perTrade" : 0.1,
-        "trades" : 16370,
+        "equity" : 1907.26,
         "maxDrawdown" : 10541.23,
-        "equity" : 1648.52
+        "trades" : 16435,
+        "perTrade" : 0.12,
+        "perTradeCi95" : 0.9
       },
       "wick75" : {
-        "equity" : -17341.75,
-        "trades" : 6574,
-        "perTradeDiffCi95" : 1.89,
+        "maxDrawdown" : 17512.5,
+        "perTrade" : -2.61,
+        "perTradeDiffVsBase" : -0.71,
         "perTradeCi95" : 1.39,
-        "perTradeDiffVsBase" : -0.73,
-        "perTrade" : -2.64,
-        "maxDrawdown" : 17512.5
+        "perTradeDiffCi95" : 1.89,
+        "trades" : 6582,
+        "equity" : -17153.93
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_M_24h前3",
     "group" : "momentum",
@@ -425,40 +425,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 4.27,
       "navDrawdownPct" : 10.46,
-      "perTrade" : 4.3,
-      "trades" : 15684,
+      "calmar" : 16.4,
+      "equity" : 67240.89,
       "maxDrawdown" : 4101.24,
-      "equity" : 67380.55,
-      "calmar" : 16.43
+      "trades" : 15749
     },
     "validation" : {
-      "maxDrawdown" : 2552.85,
-      "perTrade" : 3.75,
-      "trades" : 5035,
-      "equity" : 18858.56
+      "equity" : 19176.28,
+      "trades" : 5038,
+      "perTrade" : 3.83,
+      "maxDrawdown" : 2552.85
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 1.04,
-        "perTrade" : 4.3,
-        "trades" : 15684,
+        "equity" : 67240.89,
         "maxDrawdown" : 4101.24,
-        "equity" : 67380.55
+        "trades" : 15749,
+        "perTrade" : 4.27,
+        "perTradeCi95" : 1.04
       },
       "wick75" : {
-        "equity" : 9861.32,
-        "trades" : 14005,
-        "perTradeDiffCi95" : 1.73,
+        "maxDrawdown" : 7216.54,
+        "perTrade" : 0.68,
+        "perTradeDiffVsBase" : 2.58,
         "perTradeCi95" : 1.17,
-        "perTradeDiffVsBase" : 2.61,
-        "perTrade" : 0.7,
-        "maxDrawdown" : 7216.54
+        "perTradeDiffCi95" : 1.73,
+        "trades" : 14054,
+        "equity" : 9545.49
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_rel1h≥4.5",
     "group" : "rel1h",
@@ -479,40 +479,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 3.07,
       "navDrawdownPct" : 23.57,
-      "perTrade" : 3.05,
-      "trades" : 12576,
+      "calmar" : 4.08,
+      "equity" : 38786.52,
       "maxDrawdown" : 9504.84,
-      "equity" : 38375.03,
-      "calmar" : 4.04
+      "trades" : 12621
     },
     "validation" : {
-      "maxDrawdown" : 2758.85,
-      "perTrade" : 4.97,
-      "trades" : 3892,
-      "equity" : 19418.88
+      "equity" : 19642.5,
+      "trades" : 3872,
+      "perTrade" : 5.05,
+      "maxDrawdown" : 2758.85
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 1.22,
-        "perTrade" : 3.05,
-        "trades" : 12576,
+        "equity" : 38786.52,
         "maxDrawdown" : 9504.84,
-        "equity" : 38375.03
+        "trades" : 12621,
+        "perTrade" : 3.07,
+        "perTradeCi95" : 1.22
       },
       "wick75" : {
-        "equity" : -8425.74,
-        "trades" : 9565,
+        "maxDrawdown" : 20587.67,
+        "perTrade" : -0.82,
+        "perTradeDiffVsBase" : 1.08,
+        "perTradeCi95" : 1.4,
         "perTradeDiffCi95" : 1.9,
-        "perTradeCi95" : 1.41,
-        "perTradeDiffVsBase" : 1.03,
-        "perTrade" : -0.88,
-        "maxDrawdown" : 20587.67
+        "trades" : 9606,
+        "equity" : -7855.67
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_rel1h≥5.855",
     "group" : "rel1h",
@@ -533,40 +533,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 4.96,
       "navDrawdownPct" : 11.16,
-      "perTrade" : 4.95,
-      "trades" : 11240,
+      "calmar" : 11.1,
+      "equity" : 55911.61,
       "maxDrawdown" : 5036.1,
-      "equity" : 55647.2,
-      "calmar" : 11.05
+      "trades" : 11274
     },
     "validation" : {
-      "maxDrawdown" : 2300.77,
-      "perTrade" : 7.01,
-      "trades" : 3588,
-      "equity" : 25166.25
+      "equity" : 25128.61,
+      "trades" : 3564,
+      "perTrade" : 7.05,
+      "maxDrawdown" : 2300.77
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 1.36,
-        "perTrade" : 4.95,
-        "trades" : 11240,
+        "equity" : 55911.61,
         "maxDrawdown" : 5036.1,
-        "equity" : 55647.2
+        "trades" : 11274,
+        "perTrade" : 4.96,
+        "perTradeCi95" : 1.36
       },
       "wick75" : {
-        "equity" : 2078.0,
-        "trades" : 10000,
-        "perTradeDiffCi95" : 1.98,
-        "perTradeCi95" : 1.51,
+        "maxDrawdown" : 14322.27,
+        "perTrade" : 0.22,
         "perTradeDiffVsBase" : 2.12,
-        "perTrade" : 0.21,
-        "maxDrawdown" : 14322.27
+        "perTradeCi95" : 1.51,
+        "perTradeDiffCi95" : 1.98,
+        "trades" : 10034,
+        "equity" : 2166.42
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_rel1h≥7.5",
     "group" : "rel1h",
@@ -587,40 +587,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 5.41,
       "navDrawdownPct" : 10.76,
-      "perTrade" : 5.38,
-      "trades" : 9142,
+      "calmar" : 12.34,
+      "equity" : 49632.95,
       "maxDrawdown" : 4021.14,
-      "equity" : 49194.46,
-      "calmar" : 12.23
+      "trades" : 9173
     },
     "validation" : {
-      "maxDrawdown" : 1841.22,
-      "perTrade" : 7.46,
-      "trades" : 3121,
-      "equity" : 23272.89
+      "equity" : 23183.74,
+      "trades" : 3099,
+      "perTrade" : 7.48,
+      "maxDrawdown" : 1841.22
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 1.62,
-        "perTrade" : 5.38,
-        "trades" : 9142,
+        "equity" : 49632.95,
         "maxDrawdown" : 4021.14,
-        "equity" : 49194.46
+        "trades" : 9173,
+        "perTrade" : 5.41,
+        "perTradeCi95" : 1.61
       },
       "wick75" : {
-        "equity" : 6711.34,
-        "trades" : 8443,
+        "maxDrawdown" : 6372.06,
+        "perTrade" : 0.82,
+        "perTradeDiffVsBase" : 2.72,
+        "perTradeCi95" : 1.72,
         "perTradeDiffCi95" : 2.15,
-        "perTradeCi95" : 1.73,
-        "perTradeDiffVsBase" : 2.7,
-        "perTrade" : 0.79,
-        "maxDrawdown" : 6372.06
+        "trades" : 8473,
+        "equity" : 6928.53
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_rel1h≥5.855_每笔1500",
     "group" : "size",
@@ -642,40 +642,40 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
+      "perTrade" : 6.75,
       "navDrawdownPct" : 13.37,
-      "perTrade" : 6.74,
-      "trades" : 10411,
+      "calmar" : 10.0,
+      "equity" : 70531.52,
       "maxDrawdown" : 7049.79,
-      "equity" : 70209.69,
-      "calmar" : 9.96
+      "trades" : 10444
     },
     "validation" : {
-      "maxDrawdown" : 6942.06,
-      "perTrade" : 7.57,
-      "trades" : 3338,
-      "equity" : 25298.07
+      "equity" : 25348.59,
+      "trades" : 3322,
+      "perTrade" : 7.63,
+      "maxDrawdown" : 6942.06
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 2.13,
-        "perTrade" : 6.74,
-        "trades" : 10411,
+        "equity" : 70531.52,
         "maxDrawdown" : 7049.79,
-        "equity" : 70209.69
+        "trades" : 10444,
+        "perTrade" : 6.75,
+        "perTradeCi95" : 2.13
       },
       "wick75" : {
-        "equity" : -1185.16,
-        "trades" : 8970,
-        "perTradeDiffCi95" : 2.68,
-        "perTradeCi95" : 2.36,
-        "perTradeDiffVsBase" : 1.78,
+        "maxDrawdown" : 16114.27,
         "perTrade" : -0.13,
-        "maxDrawdown" : 16114.27
+        "perTradeDiffVsBase" : 1.77,
+        "perTradeCi95" : 2.35,
+        "perTradeDiffCi95" : 2.68,
+        "trades" : 9003,
+        "equity" : -1128.92
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   }, {
     "id" : "W_每笔1250",
     "group" : "size",
@@ -696,39 +696,39 @@
       "执行敏感度：上影线 75% 仍为正且显著" : false
     },
     "full" : {
-      "navDrawdownPct" : 33.93,
       "perTrade" : 1.22,
-      "trades" : 14468,
+      "navDrawdownPct" : 33.93,
+      "calmar" : 1.23,
+      "equity" : 17701.23,
       "maxDrawdown" : 14357.21,
-      "equity" : 17627.25,
-      "calmar" : 1.23
+      "trades" : 14529
     },
     "validation" : {
-      "maxDrawdown" : 9772.16,
-      "perTrade" : 0.31,
-      "trades" : 4164,
-      "equity" : 1465.34
+      "equity" : 1017.42,
+      "trades" : 4146,
+      "perTrade" : 0.25,
+      "maxDrawdown" : 9369.01
     },
     "executionSensitivity" : {
       "wickShare" : 0.75,
       "pass" : false,
       "wick100" : {
-        "perTradeCi95" : 1.23,
-        "perTrade" : 1.22,
-        "trades" : 14468,
+        "equity" : 17701.23,
         "maxDrawdown" : 14357.21,
-        "equity" : 17627.25
+        "trades" : 14529,
+        "perTrade" : 1.22,
+        "perTradeCi95" : 1.23
       },
       "wick75" : {
-        "equity" : -17845.41,
-        "trades" : 5486,
-        "perTradeDiffCi95" : 2.47,
-        "perTradeCi95" : 2.12,
-        "perTradeDiffVsBase" : -1.34,
+        "maxDrawdown" : 18097.94,
         "perTrade" : -3.25,
-        "maxDrawdown" : 18097.94
+        "perTradeDiffVsBase" : -1.35,
+        "perTradeCi95" : 2.12,
+        "perTradeDiffCi95" : 2.47,
+        "trades" : 5486,
+        "equity" : -17845.41
       }
     },
-    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261219-0755-35d7ee8-weekly/report.md"
+    "evidence" : "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261226-0839-35d7ee8-weekly/report.md"
   } ]
 }
