@@ -258,6 +258,22 @@ public final class B0Sim extends Sim {
         return this;
     }
 
+    /** 利润保护底线没能及时成交的持仓比例（0～1）：线上价格跳空、盘口异常或 FastWatch 没赶上时会发生，保护启动后跌回亏损。 */
+    private double protectMissShare;
+
+    B0Sim protectMiss(double share) {
+        if (!(share >= 0 && share <= 1)) throw new IllegalArgumentException("protect-miss 要在 0～1");
+        this.protectMissShare = share;
+        return this;
+    }
+
+    /** 按标的和买入时间固定决定，两个方案里同一笔持仓的结果相同。 */
+    private boolean protectMissed(Position p) {
+        if (protectMissShare <= 0) return false;
+        int h = (p.symbol() + p.openedAt()).hashCode() * 0x9E3779B9;
+        return (h >>> 8) % 10_000 < protectMissShare * 10_000;
+    }
+
     /** 第 q 根（1h 收盘时）是否按"不赚钱就走"卖出；返回原因或 null。只用已收盘数据。 */
     private String staleCheck(Position pos, Series s, int q, double net) {
         if (staleHours <= 0 || q % 4 != 3) return null;
@@ -375,7 +391,7 @@ public final class B0Sim extends Sim {
             for (int k = 0; k < pts.length; k++) {
                 double x = pts[k];
                 // FastWatch：下穿保护底线时按底线价格卖出，而不是按这根 K 线的最低价
-                if (k > 0 && cur.protectArmed() && x < prev) {
+                if (k > 0 && cur.protectArmed() && x < prev && !protectMissed(cur)) {
                     double c = crossing(cur, vol, cur.protectFloor());
                     if (c < prev && c > x) x = c * (1 - 1e-9);
                 }

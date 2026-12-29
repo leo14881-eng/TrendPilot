@@ -71,6 +71,7 @@ public final class CandidateStudy {
             if (sim.containsKey("market-gate")) b.marketGate(sim.get("market-gate"));
             if (sim.containsKey("btc-hedge")) b.btcHedge(Double.parseDouble(sim.get("btc-hedge")));
             if (sim.containsKey("stale-hours")) b.staleExit(Integer.parseInt(sim.get("stale-hours")), false, 0);
+            if (sim.containsKey("protect-miss")) b.protectMiss(Double.parseDouble(sim.get("protect-miss")));
             if (sim.containsKey("stale-after-arm")) b.staleAfterArm(sim.get("stale-after-arm").equals("1"));
             if (sim.containsKey("runner-regimes")) {
                 b.runnerRegimes(java.util.Arrays.stream(sim.get("runner-regimes").split("\\+")).map(Integer::valueOf)
@@ -807,6 +808,8 @@ public final class CandidateStudy {
         if (c.sim().containsKey("trail-atr")) p.add("跟踪止损 ATR×" + c.sim().get("trail-atr"));
         if (c.sim().containsKey("max-ret4h-pct")) p.add("买入前 4h 涨幅 ≥ " + c.sim().get("max-ret4h-pct") + "% 不开");
         if (c.sim().containsKey("stale-hours")) p.add("持有 " + c.sim().get("stale-hours") + "h 仍浮亏按 1h 收盘卖（替代 72h 等反弹）");
+        if (c.sim().containsKey("protect-miss")) p.add("假设 " + c.sim().get("protect-miss") + " 比例的持仓利润保护没赶上成交");
+        if (c.sim().containsKey("stale-after-arm")) p.add("利润保护启动后跌回亏损也走 3 天离场");
         if (c.sim().containsKey("runner-regimes")) p.add("宽跟踪只在行情 " + c.sim().get("runner-regimes") + "（1 普涨、2 山寨强于BTC）时生效");
         if (c.sim().containsKey("base")) p.add("对照基准 " + c.sim().get("base"));
         return String.join("；", p);
