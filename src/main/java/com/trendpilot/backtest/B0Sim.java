@@ -250,9 +250,24 @@ public final class B0Sim extends Sim {
         return this;
     }
 
+    /** 利润保护启动后又跌回亏损的持仓也走 3 天离场（用户 2026-12-29）；false = 启动过保护就不再走（12-29 之前的线上规则）。 */
+    private boolean staleAfterArm;
+
+    B0Sim staleAfterArm(boolean on) {
+        this.staleAfterArm = on;
+        return this;
+    }
+
     /** 第 q 根（1h 收盘时）是否按"不赚钱就走"卖出；返回原因或 null。只用已收盘数据。 */
     private String staleCheck(Position pos, Series s, int q, double net) {
-        if (staleHours <= 0 || q % 4 != 3 || pos.protectArmed()) return null;
+        if (staleHours <= 0 || q % 4 != 3) return null;
+        if (pos.protectArmed()) {
+            if (!staleAfterArm) return null;
+            if (net >= 0) {   // 还有利润：归利润保护管
+                staleWait.remove(pos.symbol());
+                return null;
+            }
+        }
         double[] w = staleWait.get(pos.symbol());
         if (w == null) {
             if (java.time.Duration.between(pos.openedAt(), now(q)).toMinutes() < staleHours * 60L || net >= 0) return null;

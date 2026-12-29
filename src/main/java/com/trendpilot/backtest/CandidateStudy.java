@@ -71,6 +71,7 @@ public final class CandidateStudy {
             if (sim.containsKey("market-gate")) b.marketGate(sim.get("market-gate"));
             if (sim.containsKey("btc-hedge")) b.btcHedge(Double.parseDouble(sim.get("btc-hedge")));
             if (sim.containsKey("stale-hours")) b.staleExit(Integer.parseInt(sim.get("stale-hours")), false, 0);
+            if (sim.containsKey("stale-after-arm")) b.staleAfterArm(sim.get("stale-after-arm").equals("1"));
             if (sim.containsKey("runner-regimes")) {
                 b.runnerRegimes(java.util.Arrays.stream(sim.get("runner-regimes").split("\\+")).map(Integer::valueOf)
                         .collect(java.util.stream.Collectors.toSet()));
