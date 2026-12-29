@@ -55,11 +55,26 @@ public class LpStore {
         return jdbc.sql("SELECT COUNT(*) FROM lp_state WHERE pool = :p").param("p", pool).query(Long.class).single() > 0;
     }
 
+    /** 停用一个池子（已出结论）：只改状态和说明，历史保留；从没登记过的不处理。 */
+    public void retirePool(String key, String note, Instant now) {
+        jdbc.sql("UPDATE lp_pool SET status = 'RETIRED', note = :n, checked_at = :t WHERE pool = :k AND status != 'RETIRED'")
+                .param("n", note).param("t", now.toString()).param("k", key).update();
+    }
+
+    /** 解析过地址的全部池子（包括已停用的），修正历史手续费用。 */
+    List<PoolInfo> resolvedPools() {
+        return pools("address IS NOT NULL");
+    }
+
     public List<PoolInfo> activePools() {
+        return pools("status = 'ACTIVE'");
+    }
+
+    private List<PoolInfo> pools(String where) {
         return jdbc.sql("""
                 SELECT pool, chain, fee, address, token0, token1, dec0, dec1, weth_is_token0, tick_spacing, asset
-                FROM lp_pool WHERE status = 'ACTIVE' ORDER BY pool
-                """).query((rs, n) -> new PoolInfo(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4),
+                FROM lp_pool WHERE %s ORDER BY pool
+                """.formatted(where)).query((rs, n) -> new PoolInfo(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4),
                 rs.getString(5), rs.getString(6), rs.getInt(7), rs.getInt(8), rs.getInt(9) == 1, rs.getInt(10), rs.getString(11))).list();
     }
 
@@ -209,6 +224,53 @@ public class LpStore {
                 .query(Long.class).list();
         if (t.isEmpty() || t.getFirst() == null) return java.util.Optional.empty();
         return snapshots(pool, t.getFirst(), t.getFirst() + 1).stream().findFirst();
+    }
+
+    // ---------- 异常手续费修正（LpFeeRepair）----------
+
+    record PositionRow(String strategy, int tickLower, int tickUpper, double liquidity, long openedTs, Long closedTs) {
+    }
+
+    List<PositionRow> positions(String pool) {
+        return jdbc.sql("SELECT strategy, tick_lower, tick_upper, liquidity, opened_ts, closed_ts FROM lp_position WHERE pool = :p ORDER BY id")
+                .param("p", pool).query((rs, n) -> {
+                    long closedTs = rs.getLong(6);
+                    Long closed = rs.wasNull() ? null : closedTs;   // wasNull 只看最近读的一列，必须紧跟着判断
+                    return new PositionRow(rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getDouble(4), rs.getLong(5), closed);
+                }).list();
+    }
+
+    boolean hasEvent(String strategy, String type) {
+        return jdbc.sql("SELECT COUNT(*) FROM lp_event WHERE strategy = :s AND type = :t").param("s", strategy).param("t", type)
+                .query(Long.class).single() > 0;
+    }
+
+    java.util.Set<Long> eventTimes(String strategy, String type) {
+        return new java.util.HashSet<>(jdbc.sql("SELECT ts FROM lp_event WHERE strategy = :s AND type = :t").param("s", strategy)
+                .param("t", type).query(Long.class).list());
+    }
+
+    /** 某策略每天日末状态：日期 → state_json。 */
+    Map<String, String> dayCloses(String strategy) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        jdbc.sql("SELECT date, state_json FROM lp_day_close WHERE strategy = :s ORDER BY date").param("s", strategy).query(rs -> {
+            out.put(rs.getString(1), rs.getString(2));
+        });
+        return out;
+    }
+
+    void replaceDayClose(String date, String strategy, String json) {
+        jdbc.sql("UPDATE lp_day_close SET state_json = :j WHERE date = :d AND strategy = :s").param("j", json).param("d", date)
+                .param("s", strategy).update();
+    }
+
+    List<String> dailyDates(String strategy) {
+        return jdbc.sql("SELECT date FROM lp_daily WHERE strategy = :s ORDER BY date").param("s", strategy).query(String.class).list();
+    }
+
+    void reduceDaily(String date, String strategy, double fees) {
+        jdbc.sql("UPDATE lp_daily SET value = value - :f, fees = fees - :f WHERE date = :d AND strategy = :s").param("f", fees)
+                .param("d", date).param("s", strategy).update();
     }
 
     // ---------- 报告 ----------

@@ -47,7 +47,8 @@ trendpilot:
       # V6 = 涨幅榜动量：每小时取成交额前 150 里 24h 涨幅前 3 名，盘口深度和滑点过审核门槛就买；退出同 V2。
       #      4 年回测 +73,240 U / 回撤 4,101 U（现行 +19,343 / 14,538），验证期 +29,728 U，每笔 +3.55 ±1.41 U；只差"暴跌"行情一项
       - { name: V6, base: V2, trade-usdt: 1000, overrides: { momentum-top: 3, momentum-hours: 24, max-open: 17 }, backtest-passed: false,
-          evidence: "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261025-1844-56f528c/report.md" }
+          evidence: "https://github.com/leo14881-eng/TrendPilot/blob/backtest-results/results/20261025-1844-56f528c/report.md",
+          retired: true, retired-note: "2026-12-29 用户决定停止山寨多头，只留 U1、K1S、BTC 均线继续观察" }
       # V7 = V5 的强信号买入（rel1h ≥ 5.855）+ H2 提前离场（持有 12h 最大浮盈 < 1% 且亏 > 4% 卖），每笔 1,000U：
       #      4 年回测 +48,871 U / 回撤 2,951 U，净值回撤 7.5%，卡玛 4.7（本次所有候选里最高）；比 V5 收益少 9%、回撤少 41%
       #      2026-11-05 用户同意停用（表现最差，名额让给 V6BS6）：停开新仓，现有持仓按原规则卖完后自动归档，记账和历史保留，不占活跃名额
@@ -58,19 +59,25 @@ trendpilot:
       #       （用户只有 Bybit 账号，2026-11-02 授权上线影子，不要求回测通过）。backtest-passed: false，不会自动转正；
       #       Bybit 数据回测见 evidence
       - { name: V6B, base: V2, trade-usdt: 1000, overrides: { momentum-top: 3, momentum-hours: 24, max-open: 17, momentum-venue: BYBIT },
-          backtest-passed: false, evidence: "docs/策略对比记录/2026-11-02-V6-Bybit.md" }
+          backtest-passed: false, evidence: "docs/策略对比记录/2026-11-02-V6-Bybit.md",
+          retired: true, retired-note: "2026-12-29 用户决定停止山寨多头，只留 U1、K1S、BTC 均线继续观察" }
       # V6BS6 = V6B 同买入（Bybit 池、24h 涨幅前 3、最多 17 个、每笔 1,000U），卖出改为 O3 的"固定止损 6%"
       #       （1h 收盘确认，替代 ATR 止损；利润保护、3 天等反弹照旧）。用户 2026-11-05 同意上线影子，和 V6B 并排跑 30 天；
       #       安全第一，降低单笔亏损。Bybit 数据回测见 evidence
       - { name: V6BS6, base: V2, trade-usdt: 1000, overrides: { momentum-top: 3, momentum-hours: 24, max-open: 17, momentum-venue: BYBIT, stop-fixed-pct: 6 },
-          backtest-passed: false, evidence: "docs/策略对比记录/2026-11-05-V6BS6-Bybit止损6.md" }
+          backtest-passed: false, evidence: "docs/策略对比记录/2026-11-05-V6BS6-Bybit止损6.md",
+          retired: true, retired-note: "2026-12-29 用户决定停止山寨多头，只留 U1、K1S、BTC 均线继续观察" }
       # V8 = V2 审核 + 新开仓 1h 相对 BTC ≥ 7.5%（比 V5 的 5.855 更严），每笔 1,000U，退出同 V2（Binance 池）。2026-12-06 上线影子：
       #      补上 11 月数据的 4 年回测 +48,854 U / 回撤 4,021 U，验证期（2025-08-06 起）+22,932 U / 回撤 1,841 U，
       #      2026-10-01 ～ 12-05 +2,022 U（同期 V2 −4,277、V6 −2,009）；上影线 75% 下 +6,158 U，对 V2 每笔 +2.67 ±2.16 U（显著），
       #      但自身每笔区间含 0、"暴跌"行情差 1,417 U → PROMISING，backtest-passed: false，不会自动转正。
       #      证据 docs/策略对比记录/2026-12-06-BTC对冲与V8.md
       - { name: V8, base: V2, trade-usdt: 1000, overrides: { min-buy-rel1h: 7.5 },
-          backtest-passed: false, evidence: "docs/策略对比记录/2026-12-06-BTC对冲与V8.md" }
+          backtest-passed: false, evidence: "docs/策略对比记录/2026-12-06-BTC对冲与V8.md",
+          retired: true, retired-note: "2026-12-29 用户决定停止山寨多头，只留 U1、K1S、BTC 均线继续观察" }
+  # V2 停开新仓：净值回撤 > 25% 自动停（用户 2026-12-29 同意，代码固定）；stopped-note 非空 = 用户停用，不买不加仓，持仓按原规则卖出
+  v2-entries:
+    stopped-note: "2026-12-29 用户决定停止山寨多头，只留 U1、K1S、BTC 均线继续观察"
   # 自动优化：变体满 30 天按同期表现自动转正 / 停开新仓，每周读取回测候选（见 com.trendpilot.variant.AutoPromoter）
   optimize:
     auto-promote: true              # 已批准自动转正：只对影子账本 V2 生效（用户 2026-10-26 授权）
@@ -81,10 +88,12 @@ trendpilot:
     min-closed: 20
     promote-dd-ratio: 1.1
     retire-dd-ratio: 1.3
-    max-active: 4                   # 用户 2026-11-02 授权由 3 个增加到 4 个（"你决定就行"），新增 V6B；2026-11-05 V7 停用、V6BS6 补上
+    max-active: 0                   # 2026-12-29 用户：停止新增山寨多头变体（0 = 不再登记任何新变体）。之前： 用户 2026-11-02 授权由 3 个增加到 4 个（"你决定就行"），新增 V6B；2026-11-05 V7 停用、V6BS6 补上
     formal-change-days: 14          # 正式规则最多每 2 周换一次
     last-formal-change: "2026-10-23"  # V2 上次正式改动（恢复基准）
-    candidates-url: https://raw.githubusercontent.com/leo14881-eng/TrendPilot/backtest-results/candidates/candidates.json
+    # 2026-12-29 起不再读每周回测候选（不新增变体）；恢复时填回
+    # https://raw.githubusercontent.com/leo14881-eng/TrendPilot/backtest-results/candidates/candidates.json
+    candidates-url: ""
     # 评估口径（2026-11-09 收紧，不改交易规则）：转正 / 30 天评估只从变体接入 FastWatch 起算（2026-11-02 版本 43b7196 部署后启动），
     # 之前的数据日报单列、不计入转正
     fastwatch-since: "2026-11-02T02:32:17Z"
@@ -363,8 +372,9 @@ trendpilot.btc-daily:
     fred-url: https://api.stlouisfed.org
 
 # V3 趋势跟踪影子（2026-10-17 用户要求，先跑 1 个月观察）：规则见 com.trendpilot.v3.TrendRules，独立资金 20,000 U，不影响 V2
+# 2026-12-29 用户决定停止山寨多头，关闭（账本一直是 0 笔，没有持仓要管）
 trendpilot.v3:
-  enabled: true
+  enabled: false
 
 # BTC 均线趋势（4 条均线 × 4 份，单独 20,000 U 账本，用户 2026-10-23 交接）：目前只做影子模式，不下单。见 docs/BTC均线趋势.md
 trendpilot.btc-trend:
@@ -375,6 +385,8 @@ trendpilot.btc-trend:
 # 数据：DefiLlama 免费数据集（解锁索引每天 1 次 + 有候选事件的协议文件）、Bybit 永续公开行情和资金费（只拉持仓和候选的币）。
 trendpilot.short-books:
   enabled: true
+  # 停用的账本（"账本=原因"，分号隔开）：停开新仓，已有持仓按计划平仓。N3 不在 2026-12-29 用户的保留名单里
+  retired: "N3=2026-12-29 用户决定只留 U1、K1S、BTC 均线继续观察"
   emissions-url: https://defillama-datasets.llama.fi
 
 # LP 影子盘（Uniswap V3 做市 + 合约对冲，只读影子，见 docs/规则说明.md "LP 影子盘"）：每分钟读各池子的链上状态，
@@ -410,9 +422,9 @@ trendpilot.lpshadow:
       min-gap-ms: 1000
       l1-fee: arbitrum     # ArbGasInfo 0x…6C（只读）
   pools:
-    - { key: base-030, chain: base, fee: 3000 }
-    - { key: base-005, chain: base, fee: 500 }
-    - { key: arb-005, chain: arbitrum, fee: 500 }
+    - { key: base-030, chain: base, fee: 3000, retired: "60 天期满（2026-12-29），没有策略达到年化 15%，停用" }
+    - { key: base-005, chain: base, fee: 500, retired: "60 天期满（2026-12-29），没有策略达到年化 15%，停用" }
+    - { key: arb-005, chain: arbitrum, fee: 500, retired: "60 天期满（2026-12-29），没有策略达到年化 15%，停用" }
     # BTC 池（2026-11-03）：对冲用 BTCUSDT 永续；BTC 代币 8 位小数。地址来源：Coinbase cbBTC（Base）、WBTC（Arbitrum），启动时链上核对
     - { key: base-btc-005, chain: base, fee: 500, asset: BTC, base: "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf", base-symbol: cbBTC, base-decimals: 8, perp-symbol: BTCUSDT, size-check: true }
     - { key: arb-btc-005, chain: arbitrum, fee: 500, asset: BTC, base: "0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f", base-symbol: WBTC, base-decimals: 8, perp-symbol: BTCUSDT, size-check: true }

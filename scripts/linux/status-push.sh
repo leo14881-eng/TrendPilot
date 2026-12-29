@@ -124,13 +124,14 @@ summary() {
     for sb in U1 U1R N3 N3R K1 K1R K1S; do short_book "$sb"; done
     echo
     echo "- 方向：多 = 现货买入；空 = 影子做空账本（U1 解锁前做空、N3 做空新上线永续，U1R / N3R 是各自的随机基准；多空 = K1 市场中性，多 BTC / 空高波动山寨，K1R 是随机基准，K1S 同 K1 但没有山寨季开关；纯影子，不接真钱）"
-    echo "- 净值最大回撤%：按 20,000U 资金、含浮亏，从各账本自己的起点（变体 = 上线时间）算，和线上 25% 停开新仓同一口径；25% 停开新仓只对影子变体（V5、V6…）生效"
+    echo "- 净值最大回撤%：按 20,000U 资金、含浮亏，从各账本自己的起点（变体 = 上线时间）算，和线上 25% 停开新仓同一口径；V2 和影子变体回撤超过 25% 都停开新仓"
     v1_line
     echo
     echo "- 影子变体风控（各自的亏损冻结 / 减半 / 恢复期）：$(q "SELECT GROUP_CONCAT(r.name || ' ' || IFNULL((SELECT value FROM app_state WHERE key = 'risk:' || r.name || ':status'), 'NORMAL'), ', ') FROM variant_registry r WHERE r.status != 'ARCHIVED';" | tr -cd 'A-Z0-9_ ,' | head -c 300)"
     echo "- 影子变体状态（ACTIVE 开新仓 / STOPPED 停开新仓、持仓卖完归档 / ARCHIVED 已归档；名字 状态 上线时间）：$(q "SELECT GROUP_CONCAT(name || ' ' || status || ' ' || substr(started_at, 1, 16), ', ') FROM variant_registry;" | tr -cd 'A-Z0-9_ ,:T-' | head -c 400)"
     echo "- 山寨季指标（日期 状态 宽度50% 宽度200% 山寨30日% 比BTC点 连续跑赢天数 ETH/BTC比50日线%）：$(q "SELECT day, state, ROUND(breadth50_pct), ROUND(breadth200_pct), ROUND(alt30_median_pct,1), ROUND(alt_vs_btc30_pct,1), outperform_days, ROUND(ethbtc_vs50_pct,1) FROM alt_season_daily ORDER BY day DESC LIMIT 1;" | tr -cd 'A-Z_0-9 .-' | head -c 120)"
     echo "- V2 参数集（自动转正）：$(q "SELECT IFNULL((SELECT value FROM app_state WHERE key = 'params:V2'), '基准');" | tr -cd 'a-z0-9=.,_-' | head -c 200 | sed 's/^$/基准/')"
+    echo "- V2 开新仓：$(q "SELECT CASE WHEN IFNULL((SELECT value FROM app_state WHERE key = 'v2:entry-stop'), '') = '' THEN '正常' ELSE '已停，持仓按原规则卖出（' || (SELECT value FROM app_state WHERE key = 'v2:entry-stop') || '）' END;" | tr -d '\000-\037|<>' | head -c 400)"
     echo "- BTC 短线计划（日期 开盘 不开新一轮 金额倍数）：$plan；第 1 档挂单价：$level0"
     echo "- BTC 短线持仓数量（BTC）：$(num "$(q "SELECT qty FROM btc_daily_state WHERE id = 1;")")，成本 U：$(num "$(q "SELECT ROUND(cost,2) FROM btc_daily_state WHERE id = 1;")")，未实现 U：$(num "$(q "SELECT ROUND(s.qty * (SELECT close FROM kline_15m WHERE venue='BINANCE' AND symbol='BTCUSDT' ORDER BY open_time DESC LIMIT 1) - s.cost, 2) FROM btc_daily_state s WHERE s.id = 1;")")，累计已实现 U：$(num "$(q "SELECT ROUND(realized,2) FROM btc_daily_state WHERE id = 1;")")，今天（越南时间）成交笔数：$(num "$(q "SELECT COUNT(*) FROM btc_daily_trade WHERE voided = 0 AND created_at >= '$day_start';")")"
     echo "- 今天（UTC 日）BTCUSDT 最低 / 最高：$(q "SELECT MIN(low), MAX(high) FROM kline_15m WHERE venue='BINANCE' AND symbol='BTCUSDT' AND open_time >= $utc_start_ms;")"
@@ -162,7 +163,7 @@ summary() {
     lp_since=$(( $(date -u +%s) - 86400 ))
     echo "- 池子状态（池子 资产 状态 上线检查时的 TVL万U 24h成交万U，原有 ETH 池没做检查记 -）：$(q "SELECT GROUP_CONCAT(pool || ' ' || IFNULL(asset, 'ETH') || ' ' || status || ' ' || CASE WHEN tvl_usd IS NULL THEN '-' ELSE printf('%.1f', tvl_usd / 10000) END || ' ' || CASE WHEN volume24h_usd IS NULL THEN '-' ELSE printf('%.1f', volume24h_usd / 10000) END, '，') FROM (SELECT * FROM lp_pool ORDER BY pool);" | tr -cd 'a-zA-Z0-9_ .，-' | head -c 400)"
     # 停用 / 暂不运行的原因（程序生成的固定说明文字，不含密钥；去掉控制字符和表格符号）
-    echo "- 未运行池子的原因：$(q "SELECT IFNULL(GROUP_CONCAT(pool || ' ' || status || '：' || IFNULL(note, '-'), '；'), '无') FROM lp_pool WHERE status IN ('INACTIVE', 'REJECTED', 'PENDING');" | tr -d '\000-\037|<>' | head -c 600)"
+    echo "- 未运行池子的原因：$(q "SELECT IFNULL(GROUP_CONCAT(pool || ' ' || status || '：' || IFNULL(note, '-'), '；'), '无') FROM lp_pool WHERE status IN ('INACTIVE', 'REJECTED', 'PENDING', 'RETIRED');" | tr -d '\000-\037|<>' | head -c 600)"
     echo "- 池子地址：$(q "SELECT IFNULL(GROUP_CONCAT(pool || ' ' || address, '，'), '-') FROM (SELECT pool, address FROM lp_pool WHERE address IS NOT NULL ORDER BY pool);" | tr -cd 'a-zA-Z0-9_ ，-' | head -c 600)"
     echo "- 最近 24 小时覆盖率（池子 有效分钟占比% 有效分钟数 其中有永续报价的分钟数；当天才上线的池子按上线后的分钟数算）：$(q "SELECT GROUP_CONCAT(pool || ' ' || ROUND(100.0 * n / exp, 1) || '% ' || n || ' ' || pn, '，') FROM (SELECT pool, SUM(status = 'OK') AS n, SUM(status = 'OK' AND perp_mark IS NOT NULL) AS pn, MAX(1, MIN(1440, (CAST(strftime('%s', 'now') AS INTEGER) - MIN(ts)) / 60 + 1)) AS exp FROM lp_pool_snapshot WHERE ts >= $lp_since GROUP BY pool ORDER BY pool);" | tr -cd 'a-z0-9_ .%，-' | head -c 400)"
     lp_lp="FROM lp_state s LEFT JOIN lp_pool p ON p.pool = s.pool WHERE s.strategy NOT LIKE '%-hold5050' AND s.strategy NOT LIKE '%-usdc' AND s.strategy NOT LIKE '%-eth' AND s.strategy NOT LIKE '%-btc'"

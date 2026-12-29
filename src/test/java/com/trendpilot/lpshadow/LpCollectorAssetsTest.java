@@ -203,8 +203,9 @@ class LpCollectorAssetsTest {
         Map<String, LpShadowProperties.Pool> byKey = new HashMap<>();
         appProps.pools().forEach(p -> byKey.put(p.key(), p));
         assertThat(byKey.keySet()).contains("base-030", "base-005", "arb-005", "base-btc-005", "arb-btc-005", "base-stb-001", "arb-stb-001");
-        // 原有 3 个 ETH 池配置不变
-        assertThat(byKey.get("base-005")).isEqualTo(new LpShadowProperties.Pool("base-005", "base", 500));
+        // 3 个 ETH 池 60 天期满停用，BTC / 稳定币池继续
+        assertThat(byKey.values()).filteredOn(LpShadowProperties.Pool::isRetired).extracting(LpShadowProperties.Pool::key)
+                .containsExactlyInAnyOrder("base-030", "base-005", "arb-005");
         assertThat(byKey.get("base-030").sizeCheck()).isFalse();
         LpShadowProperties.Pool b = byKey.get("base-btc-005");
         assertThat(b.asset()).isEqualTo("BTC");

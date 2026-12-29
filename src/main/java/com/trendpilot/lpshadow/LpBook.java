@@ -16,6 +16,12 @@ import java.util.Map;
  * fee0 = L × Δfg0 / 2^128 × L_active / (L_active + L)，fee1 同理（Δfg 按 mod 2^256 求差，L_active 取区间开始时的值）；
  * 只有一端在区间内按一半计；都不在不计。按结束时的价格换算成 USDC 单独累计，不复投。
  *
+ * <p><b>异常值拦截</b>（2026-12-29）：feeGrowthGlobal 是"每单位流动性的手续费"，不管成交落在哪个价位都会累加。一分钟内价格被大单
+ * 打穿正常流动性、冲到几乎没有流动性的价位再拉回来时，每单位流动性的手续费会暴增，而两端采样的 tick 都还在区间内，
+ * 上面的公式就把区间外的手续费也算给了我们（arb-stb-001 在 2026-12-22 因此多记约 36.6 万 U）。
+ * 手续费增量 ÷ 费率正好等于这一分钟价格走过的路程（√P 的相对变化，和流动性大小无关），所以按 {@link #impliedPathTicks}
+ * 反推路程，超过 {@link #maxPathTicks} 的分钟不计手续费，记 FEE_OUTLIER。
+ *
  * <p><b>调仓</b>：价格出区间（冷却 N 分钟后仍在区间外）时以当前价格为中心重开同宽度区间；
  * 成本 = L2 执行费（实时 gasPrice × 60 万 gas）+ L1 数据费（链上只读估算，见 {@link L1Fees}），按 ETH 价格换成 USDC，
  * 再加一半仓位价值 × (池子费率 + 0.02% 滑点)，从做市资金里扣。gasPrice / L1 费这一分钟缺失时用最近一次有效值；
@@ -41,6 +47,9 @@ final class LpBook {
     static final double MAINTENANCE = 0.005;
     static final double RISK_DISTANCE = 0.15;
     static final long FUNDING_PERIOD = 8 * 3600;
+    /** 一分钟单方向价格路程上限（tick，1 tick ≈ 0.01%）：稳定币池约 1%；ETH / BTC 池 20,000（价格约 e² 倍）。 */
+    static final double MAX_PATH_TICKS_STABLE = 100;
+    static final double MAX_PATH_TICKS = 20_000;
     static final double DEPEG_EVENT = 0.005;
     static final double DEPEG_ALERT = 0.02;
 
@@ -131,13 +140,21 @@ final class LpBook {
             gapStart = 0;
         }
         boolean poolValid = prev != null && prev.ok() && cur.ts() - prev.ts() == 60;
+        boolean feeOk = !poolValid || !feeOutlier(pool, prev, cur);
+        if (!feeOk && started()) {
+            double path = impliedPathTicks(pool, prev, cur);
+            ledger.event(cur.ts(), pool.key(), FEE_OUTLIER, Map.of("pathTicks", path, "limit", maxPathTicks(pool)));
+            ledger.alert("lpshadow:fee-outlier:" + pool.key() + ":" + java.time.Instant.ofEpochSecond(cur.ts()).toString().substring(0, 10),
+                    String.format(java.util.Locale.ROOT, "【LP】池子 %s 有一分钟的手续费数据异常（反推价格路程 %.0f tick，上限 %.0f），"
+                            + "这一分钟不计手续费。", pool.key(), path, maxPathTicks(pool)));
+        }
         if (!started()) {
             // 所有策略和基准同一分钟开始；有对冲策略的池子需要永续报价（开空单用）
             if (cur.perpOk() || strategies.stream().noneMatch(Strategy::hedged)) start(cur);
         } else {
             for (Strategy s : strategies) {
                 PositionState st = states.get(s.name());
-                if (st.started) step(s, st, cur, poolValid && (!s.hedged() || cur.perpOk()));
+                if (st.started) step(s, st, cur, poolValid && (!s.hedged() || cur.perpOk()), feeOk);
             }
         }
         prev = cur;
@@ -254,11 +271,11 @@ final class LpBook {
         st.positionId = ledger.openPosition(s.name(), pool.key(), r[0], r[1], st.liquidity, cur.ts());
     }
 
-    private void step(Strategy s, PositionState st, Snapshot cur, boolean valid) {
+    private void step(Strategy s, PositionState st, Snapshot cur, boolean valid, boolean feeOk) {
         double sqrt = LpMath.sqrtRaw(cur.sqrtPriceX96());
         if (valid) st.validMinutes++;
         if (s.kind() == Strategy.Kind.LP && valid) {
-            st.fees += feeUsdc(pool, prev, cur, st.tickLower, st.tickUpper, st.liquidity);
+            if (feeOk) st.fees += feeUsdc(pool, prev, cur, st.tickLower, st.tickUpper, st.liquidity);
             maybeRebalance(s, st, cur, sqrt);
             if (s.hedged()) {
                 checkLiquidation(s, st, cur);   // 先按这一分钟的价格检查原来的空单，再调整
@@ -424,6 +441,28 @@ final class LpBook {
         double equity = st.margin + st.hedgeQty * (st.hedgeEntry - hedgeMark);
         st.lastHedgePnl = s.hedged() ? equity - st.initMargin - st.funding + st.hedgeFees : 0;
         st.lastValue = lp + st.fees + (s.hedged() ? equity : 0);
+    }
+
+    static final String FEE_OUTLIER = "FEE_OUTLIER";
+
+    /**
+     * 由手续费增量反推的这一分钟价格单方向走过的路程（tick）。集中流动性里，换入 token1 的量 ÷ L = Δ√P，换入 token0 的量 ÷ L = Δ(1/√P)，
+     * 所以 Δfg1 / 费率 / √P 和 Δfg0 / 费率 × √P 就是上行、下行路程（和 L 无关；协议抽成会让它略偏小），取大的一个。
+     */
+    static double impliedPathTicks(PoolInfo pool, Snapshot a, Snapshot b) {
+        double s = LpMath.sqrtRaw(a.sqrtPriceX96());
+        double down = Abi.deltaMod256(b.fg0(), a.fg0()).doubleValue() / LpMath.Q128 * s / pool.feeRate();
+        double up = Abi.deltaMod256(b.fg1(), a.fg1()).doubleValue() / LpMath.Q128 / s / pool.feeRate();
+        return Math.max(up, down) * 2 / LpMath.LN_TICK;
+    }
+
+    static double maxPathTicks(PoolInfo pool) {
+        return pool.isStable() ? MAX_PATH_TICKS_STABLE : MAX_PATH_TICKS;
+    }
+
+    /** 这一分钟的手续费增量不可信（价格明显冲出过正常流动性区间，或算不出有限数值）。 */
+    static boolean feeOutlier(PoolInfo pool, Snapshot a, Snapshot b) {
+        return !(impliedPathTicks(pool, a, b) <= maxPathTicks(pool));
     }
 
     /** 一个有效区间的手续费（USDC）。 */

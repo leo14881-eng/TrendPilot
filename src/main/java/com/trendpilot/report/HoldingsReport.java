@@ -438,6 +438,8 @@ public class HoldingsReport {
         out.add("");
         var ps = paramSets == null ? null : paramSets.getIfAvailable();
         if (ps != null) out.add("- " + ps.line());
+        state.get(com.trendpilot.job.V2EntryStop.STATUS_KEY).filter(s -> !s.isBlank())
+                .ifPresent(s -> out.add("- **V2 已停开新仓**（持仓按原规则卖出）：" + s));
         if (others.isEmpty()) out.add("- 没有其他影子变体");
         for (var v : others) {
             List<Row> rows = rows(v.book());

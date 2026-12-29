@@ -53,6 +53,11 @@ final class LpEngine {
         this.zone = zone;
     }
 
+    /** 丢掉内存里的账本，下一分钟从数据库重新加载（历史修正之后用）。 */
+    void reload() {
+        books.clear();
+    }
+
     Map<String, LpBook> books() {
         return books;
     }

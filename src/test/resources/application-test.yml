@@ -1,6 +1,11 @@
 trendpilot:
   scheduling:
     enabled: false
+  # 线上已停止山寨多头（2026-12-29）；测试照常检验买卖规则，停用开关由各自的测试打开
+  v2-entries:
+    stopped-note: ""
+  optimize:
+    max-active: 4
   # 测试不连真实交易所，行情由各测试的 FakeMarket 提供
   binance:
     enabled: false
@@ -17,6 +22,7 @@ trendpilot:
   short-books:
     enabled: false
     emissions-url: http://127.0.0.1:1
+    retired: ""
   lpshadow:
     enabled: false
   # 仪表盘：测试不取板块、不连 DefiLlama（各测试自己注入假数据）

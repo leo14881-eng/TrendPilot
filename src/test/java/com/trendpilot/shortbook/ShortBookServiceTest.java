@@ -554,4 +554,25 @@ class ShortBookServiceTest {
             return n;
         }
     }
+
+    @Test
+    void retiredBookOpensNothingNewButClosesWhatItHoldsOnSchedule() {
+        LocalDate first = TODAY.minusDays(2);
+        market.instrument("NEWUSDT", first);
+        market.flat("NEWUSDT", first, TODAY.plusDays(40), 3.0);
+        run(RUN);
+        assertThat(store.positions(ShortBookRules.N3)).hasSize(1);
+        service.setRetired("N3=用户决定");
+        LocalDate next = TODAY.plusDays(1);
+        market.instrument("NEW2USDT", first.plusDays(1));
+        market.flat("NEW2USDT", first.plusDays(1), TODAY.plusDays(1), 3.0);
+        run(Instant.ofEpochMilli(ms(next)).plusSeconds(660));
+        assertThat(store.positions(ShortBookRules.N3)).hasSize(1);
+        assertThat(store.positions(ShortBookRules.N3_RANDOM)).hasSize(1);
+        assertThat(store.state(ShortBookRules.N3).orElseThrow().active()).isFalse();
+        assertThat(store.state(ShortBookRules.N3).orElseThrow().note()).contains("用户停用").contains("用户决定");
+        assertThat(store.state(ShortBookRules.U1).orElseThrow().active()).isTrue();
+        run(Instant.ofEpochMilli(ms(first.plusDays(31))).plusSeconds(660));
+        assertThat(store.positions(ShortBookRules.N3).get(0).status()).isEqualTo("CLOSED");
+    }
 }

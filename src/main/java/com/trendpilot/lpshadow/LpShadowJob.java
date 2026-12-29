@@ -45,6 +45,8 @@ public class LpShadowJob {
     private final LpReports reports;
     private final ObjectProvider<ActiveLease> lease;
     private final boolean schedulingEnabled;
+    private final LpFeeRepair repair;
+    private long repairAfter;
     private ScheduledExecutorService executor;
 
     public LpShadowJob(LpShadowProperties props, LpStore store, Notifier notifier, RestClient.Builder builder,
@@ -68,6 +70,7 @@ public class LpShadowJob {
         this.collector = new LpCollector(props, rpc, perp, store, notifier::send, geckoVolume(builder, props.volumeUrl()));
         this.engine = new LpEngine(store, props.rebalanceGas(), new org.springframework.transaction.support.TransactionTemplate(tm),
                 java.time.ZoneId.of(zone), notifier::send);
+        this.repair = new LpFeeRepair(store, new org.springframework.transaction.support.TransactionTemplate(tm), java.time.ZoneId.of(zone));
         this.reports = new LpReports(store, java.time.ZoneId.of(zone), java.nio.file.Path.of(dataDir, "reports"), notifier::send,
                 notifier::sendDocument);
     }
@@ -142,6 +145,7 @@ public class LpShadowJob {
     /** 一分钟的工作；所有异常都在这里吞掉（只记 warn）。 */
     public List<Snapshot> run(Instant now) {
         long ts = now.truncatedTo(ChronoUnit.MINUTES).getEpochSecond();
+        repairOnce(ts);
         // 先出昨天的日报（这时状态正好是昨天最后一分钟），再处理新的一分钟
         try {
             reports.maybeRun(now, engine.books());
@@ -157,6 +161,18 @@ public class LpShadowJob {
         }
         engine.onSnapshots(collector.activePools(), rows);
         return rows;
+    }
+
+    /** 启动后第一分钟修正一次历史异常手续费（修正过的不再做）；出错 1 小时后再试，不影响采集。 */
+    private void repairOnce(long ts) {
+        if (repairAfter < 0 || ts < repairAfter) return;
+        try {
+            if (repair.run(ts)) engine.reload();
+            repairAfter = -1;
+        } catch (RuntimeException e) {
+            repairAfter = ts + 3600;
+            log.warn("LP 影子盘：历史异常手续费修正没有完成，1 小时后再试：{}", e.toString());
+        }
     }
 
     LpCollector collector() {

@@ -78,10 +78,11 @@ public record LpShadowProperties(boolean enabled, String binanceFuturesUrl, Stri
      * 一个池子：key 是报告和表里用的短名（如 base-005），fee 是 Uniswap 费率档（500 = 0.05%）。
      * asset：ETH（默认）/ BTC / STABLE，决定策略组合、报告分组和对冲用的永续。
      * base / baseSymbol / baseDecimals：和 USDC 配对的代币；不填就用链上配置的 WETH。baseSymbol 可以写几个，用 | 分隔。
+     * retired：停用原因（写了就停止采集和模拟，记账和快照保留）。
      * sizeCheck：上线前检查规模（TVL、24 小时成交量），不够就 INACTIVE，不运行；已经开始运行的池子不再检查。
      */
     public record Pool(String key, String chain, int fee, String asset, String base, String baseSymbol, int baseDecimals,
-                       String perpSymbol, boolean sizeCheck) {
+                       String perpSymbol, boolean sizeCheck, String retired) {
 
         public static final String ETH = "ETH";
         public static final String BTC = "BTC";
@@ -91,9 +92,20 @@ public record LpShadowProperties(boolean enabled, String binanceFuturesUrl, Stri
             this(key, chain, fee, null, null, null, 0, null, false);
         }
 
+        public Pool(String key, String chain, int fee, String asset, String base, String baseSymbol, int baseDecimals,
+                    String perpSymbol, boolean sizeCheck) {
+            this(key, chain, fee, asset, base, baseSymbol, baseDecimals, perpSymbol, sizeCheck, null);
+        }
+
         @ConstructorBinding
         public Pool {
+            retired = retired == null || retired.isBlank() ? null : retired.trim();
             asset = asset == null || asset.isBlank() ? ETH : asset.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+
+        /** 已经出结论停用：不再采集和计算，历史保留。 */
+        public boolean isRetired() {
+            return retired != null;
         }
 
         /** 实际的 base 代币地址 / symbol / decimals（没配置时用链上的 WETH）。 */

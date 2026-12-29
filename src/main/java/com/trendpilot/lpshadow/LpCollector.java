@@ -38,6 +38,7 @@ final class LpCollector {
     /** 规模检查数据取不到时多久再试一次。 */
     static final long SIZE_RETRY_SECONDS = 30 * 60;
 
+    private boolean retiredSaved;
     private final Map<String, PoolInfo> active = new LinkedHashMap<>();
     /** 停用的池子：校验不通过（REJECTED）或规模不够（INACTIVE），本次运行期间不再采集。 */
     private final Set<String> rejected = new HashSet<>();
@@ -72,6 +73,12 @@ final class LpCollector {
 
     /** 采集一分钟；ts = 整分钟的 epoch 秒。返回写入的快照（每个配置的池子一行，已停用的除外）。 */
     List<Snapshot> collect(long ts, Instant now) {
+        if (!retiredSaved) {
+            for (LpShadowProperties.Pool p : props.pools()) {
+                if (p.isRetired()) store.retirePool(p.key(), p.retired(), now);
+            }
+            retiredSaved = true;
+        }
         resolvePending(now);
         long nowMs = now.toEpochMilli();
         // 非 ETH 池子用 ETHUSDT 标记价把 gas 换成 USDC（和 ETH 池共用同一个 60 秒缓存，不多请求）
@@ -170,7 +177,9 @@ final class LpCollector {
 
     private Map<String, List<LpShadowProperties.Pool>> poolsByChain() {
         Map<String, List<LpShadowProperties.Pool>> out = new LinkedHashMap<>();
-        for (LpShadowProperties.Pool p : props.pools()) out.computeIfAbsent(p.chain(), c -> new ArrayList<>()).add(p);
+        for (LpShadowProperties.Pool p : props.pools()) {
+            if (!p.isRetired()) out.computeIfAbsent(p.chain(), c -> new ArrayList<>()).add(p);
+        }
         return out;
     }
 

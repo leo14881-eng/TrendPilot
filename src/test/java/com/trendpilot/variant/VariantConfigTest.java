@@ -46,4 +46,19 @@ class VariantConfigTest {
         VariantsProperties vp = binder().bind("trendpilot.variants", VariantsProperties.class).get();
         assertThat(vp.list()).filteredOn(d -> d.name().equals("V5")).singleElement().satisfies(d -> assertThat(d.backtestPassed()).isFalse());
     }
+
+    /** 用户 2026-12-29：停止新增山寨多头变体，只留 U1、K1S、BTC 均线（加各自的随机基准）继续观察。 */
+    @Test
+    void productionConfigOpensNoAltcoinLongs() throws Exception {
+        Binder b = binder();
+        VariantsProperties vp = b.bind("trendpilot.variants", VariantsProperties.class).get();
+        assertThat(vp.list()).filteredOn(d -> !d.isRetired()).extracting(VariantsProperties.Def::name).containsExactly("V5"); // 早已归档
+        OptimizeProperties opt = b.bind("trendpilot.optimize", OptimizeProperties.class).get();
+        assertThat(opt.maxActive()).isZero();
+        assertThat(opt.candidatesUrl()).isBlank();
+        assertThat(b.bind("trendpilot.v2-entries.stopped-note", String.class).get()).isNotBlank();
+        assertThat(b.bind("trendpilot.v3.enabled", Boolean.class).get()).isFalse();
+        assertThat(b.bind("trendpilot.short-books.retired", String.class).get()).startsWith("N3=").doesNotContain(";");
+        assertThat(b.bind("trendpilot.btc-trend.enabled", Boolean.class).get()).isTrue();
+    }
 }

@@ -90,6 +90,7 @@ public class DiscoveryJob {
     private final com.trendpilot.observation.DepthVariantTracker depthVariant;
     private final com.trendpilot.variant.VariantTracker variants;
     private final com.trendpilot.variant.ParamSets paramSets;
+    private final V2EntryStop entryStop;
 
     private final org.springframework.beans.factory.ObjectProvider<com.trendpilot.lease.ActiveLease> lease;
     /** 锁外抓的盘口进入审核时最多这么旧。 */
@@ -110,7 +111,8 @@ public class DiscoveryJob {
                         org.springframework.beans.factory.ObjectProvider<com.trendpilot.lease.ActiveLease> lease,
                         com.trendpilot.observation.DepthVariantTracker depthVariant,
                         com.trendpilot.variant.VariantTracker variants,
-                        com.trendpilot.variant.ParamSets paramSets) {
+                        com.trendpilot.variant.ParamSets paramSets, V2EntryStop entryStop) {
+        this.entryStop = entryStop;
         this.depthVariant = depthVariant;
         this.variants = variants;
         this.paramSets = paramSets;
@@ -422,7 +424,9 @@ public class DiscoveryJob {
             early.forEach(c -> book.earlySeenPrice(c.signal().symbol())
                     .ifPresent(v -> firstSeen.put(c.signal().symbol(), v.doubleValue())));
 
-            List<ReviewResult> approved = results.stream().filter(ReviewResult::approved).toList();
+            // V2 停开新仓（净值回撤 > 25% 或用户停用）：不买不加仓；审核结论照常记录
+            java.util.Optional<String> stopped = entryStop.check(now);
+            List<ReviewResult> approved = stopped.isPresent() ? List.of() : results.stream().filter(ReviewResult::approved).toList();
             CapitalAllocator.Allocation alloc = allocator.allocate(approved, risk, book.deployedCost(), book.realizedPnl(),
                     book.unrealizedPnl());
             for (ReviewResult r : alloc.funded()) {

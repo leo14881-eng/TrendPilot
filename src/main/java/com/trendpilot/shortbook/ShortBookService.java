@@ -90,6 +90,33 @@ public class ShortBookService {
         this.alerts = alerts;
     }
 
+    /** 用户停用的账本 → 原因：停开新仓，已有持仓按计划平仓，记账保留。 */
+    private Map<String, String> retired = Map.of();
+
+    /** 配置写法："N3=原因"，多个用分号隔开。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRetired(@org.springframework.beans.factory.annotation.Value("${trendpilot.short-books.retired:}") String config) {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (String part : config == null ? new String[0] : config.split(";")) {
+            if (part.isBlank()) continue;
+            int eq = part.indexOf('=');
+            String book = (eq < 0 ? part : part.substring(0, eq)).trim();
+            if (!ShortBookRules.BOOKS.contains(book)) throw new IllegalArgumentException("没有这个做空账本：" + book);
+            m.put(book, eq < 0 ? "" : part.substring(eq + 1).trim());
+        }
+        retired = Map.copyOf(m);
+    }
+
+    private void applyRetired(Instant now, List<String> actions) {
+        retired.forEach((book, why) -> {
+            if (!active(book)) return;
+            String note = "用户停用：停开新仓，持仓按计划平" + (why.isEmpty() ? "" : "（" + why + "）");
+            store.stop(book, now, note);
+            store.event(book, now, "RETIRED", null, null, note);
+            actions.add(book + " " + note);
+        });
+    }
+
     public synchronized Outcome run(Instant now) {
         return run(now, Alerts.NONE);
     }
@@ -100,6 +127,7 @@ public class ShortBookService {
         LocalDate today = ShortBookRules.today(now);
         List<String> actions = new ArrayList<>();
         List<String> problems = new ArrayList<>();
+        applyRetired(now, actions);
         boolean instOk = refreshInstruments(today, now, problems);
         boolean unlockOk = instOk && refreshUnlocks(today, now, problems);
         for (Pos p : store.open()) {

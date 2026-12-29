@@ -31,6 +31,9 @@ class VariantBookAtomicTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("trendpilot.data-dir", () -> dataDir.toString());
+        // 线上的 V6 已停用（2026-12-29），停用的新变体不登记；这里要的是一个开着的配置化变体
+        r.add("trendpilot.variants.list[0].name", () -> "V6");
+        r.add("trendpilot.variants.list[0].trade-usdt", () -> "1000");
     }
 
     @Autowired VariantRegistry registry;

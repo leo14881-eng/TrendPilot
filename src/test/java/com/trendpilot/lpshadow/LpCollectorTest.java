@@ -140,4 +140,22 @@ class LpCollectorTest {
         assertThat(s.perpOk()).isFalse();
         assertThat(store.okCounts(ts, ts + 60).get("base-005")).containsExactly(1L, 0L);
     }
+
+    @Test
+    void retiredPoolIsNoLongerCollectedButKeepsItsRow() {
+        long ts = Instant.parse("2026-12-29T00:00:00Z").getEpochSecond();
+        collector.collect(ts, Instant.ofEpochSecond(ts + 7));
+        LpShadowProperties props = new LpShadowProperties(true, null, null, Map.of("base", FakeChain.baseChain()),
+                List.of(new LpShadowProperties.Pool("base-030", "base", 3000, null, null, null, 0, null, false, "60 天期满"),
+                        new LpShadowProperties.Pool("base-005", "base", 500)));
+        LpCollector c = new LpCollector(props, Map.of("base", new RpcClient("base", base, 0, () -> 0L)),
+                new PerpQuotes(() -> new PerpQuotes.Quote(perpMark, 0.0001)), store, (k, t) -> alerts.add(new String[] {k, t}));
+        List<Snapshot> rows = c.collect(ts + 60, Instant.ofEpochSecond(ts + 67));
+        assertThat(rows).extracting(Snapshot::pool).containsExactly("base-005");
+        assertThat(store.snapshots("base-030", ts + 60, ts + 120)).isEmpty();
+        assertThat(store.snapshots("base-030", ts, ts + 60)).hasSize(1);
+        assertThat(jdbc.sql("SELECT status || '|' || note FROM lp_pool WHERE pool = 'base-030'").query(String.class).single())
+                .isEqualTo("RETIRED|60 天期满");
+        assertThat(alerts).isEmpty();
+    }
 }
